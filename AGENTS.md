@@ -100,10 +100,14 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
    dictation; the other rows show the start of each note (1 to 3 lines, and
    optionally the date, as set on the phone).
 2. **Note window**: the clock strip above a `ScrollLayer` with the date and
-   the note. SELECT opens a stock `ActionMenu`: Append (dictate), Push to
-   top (not on the top note; gives the note a new id, the current time, and
-   records the old id as deleted, so sync needs nothing new), Delete (with a
-   confirmation level).
+   the note, and a black half circle on the right edge level with SELECT
+   (drawn, as on system timeline pins; the SDK has no component). SELECT
+   opens a stock `ActionMenu`: Append (dictate), Push to top (not on the top
+   note; gives the note a new id, the current time, and records the old id
+   as deleted, so sync needs nothing new), Delete (with a confirmation
+   level). Its main area is drawn by the watch's system software: black in
+   the emulator, white on the owner's watch; the SDK only colours its left
+   column and crumbs.
 3. **Quick Launch**: when `launch_reason()` is `APP_LAUNCH_QUICK_LAUNCH`, the
    app dictates a note, saves, syncs and exits.
 4. **Storage**: each note in a slot of four `persist` keys (id, last change,
@@ -114,7 +118,10 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
    sends back puts, removes and "done". Message names in `messageKeys`;
    command numbers must match in `main.c` and `index.js`.
 6. **Settings page**: one Clay textarea with every note, separated by lines
-   of `---`; on Save, `notes.js` works out edits, deletions and new notes.
+   of `---`, each under its date ("2026-12-15 13:15", the phone's time). On
+   Save, `notes.js` works out edits, deletions and new notes. A changed date
+   moves the note: new id at that date, old id recorded as deleted. A new
+   note with a date line is made at that date.
 7. **Keypad** (emery, gabbro; `PBL_TOUCH`): when dictation fails or is
    cancelled, `keyboard.c` opens a 3 x 4 multi-tap keypad (raw
    `TouchService`, touch bridge disabled for its window, subscribed only while

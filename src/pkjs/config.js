@@ -26,7 +26,7 @@ module.exports = [
     defaultValue:
       '<span style="display: block; text-wrap: pretty">' +
       'Edit or delete any note, or write a new one. New notes go to the ' +
-      'top. Your watch gets the changes the next time Notes++ is open on' +
+      'top. To move a note, change its date. Your watch gets the changes the next time Notes++ is open on' +
       '&nbsp;it.' +
       '</span>'
   },

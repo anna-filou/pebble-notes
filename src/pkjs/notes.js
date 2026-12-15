@@ -56,24 +56,37 @@ function boxText(notes) {
   }).join('\n' + SEPARATOR + '\n');
 }
 
-// Splits the box's text back into notes. A line holding only "---" separates
-// two notes. A note's first line, if it is a date such as "2026-12-15 13:15",
-// is dropped: it is shown, not part of the note, and changing it changes
-// nothing. Blank lines and spaces at the start and end of a note are
-// dropped, and so are empty notes.
-function parseBox(text) {
+// The time a date line stands for, in seconds, or null if it isn't a real
+// date ("2026-02-30 10:00" is not).
+function parseDateLine(line) {
+  var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(String(line).trim());
+  if (!m) {
+    return null;
+  }
+  var date = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0);
+  var seconds = Math.floor(date.getTime() / 1000);
+  return dateLine(seconds) === m[0] ? seconds : null;
+}
+
+// Splits the box's text back into notes: [{ text, date }]. A line holding
+// only "---" separates two notes. A note's first line, if it is a date such
+// as "2026-12-15 13:15", is its date (date is null if there is none); it is
+// not part of the text. Blank lines and spaces at the start and end of a note
+// are dropped, and so are empty notes.
+function parseBoxEntries(text) {
   var notes = [];
   var lines = [];
   function finish() {
     while (lines.length > 0 && lines[0].trim() === '') {
       lines.shift();
     }
+    var date = null;
     if (lines.length > 0 && DATE_LINE.test(lines[0].trim())) {
-      lines.shift();
+      date = lines.shift().trim();
     }
     var note = fitToLimit(lines.join('\n').trim()).trim();
     if (note.length > 0) {
-      notes.push(note);
+      notes.push({ text: note, date: date });
     }
     lines = [];
   }
@@ -86,6 +99,13 @@ function parseBox(text) {
   });
   finish();
   return notes;
+}
+
+// The texts alone.
+function parseBox(text) {
+  return parseBoxEntries(text).map(function(entry) {
+    return entry.text;
+  });
 }
 
 // How alike two texts are, from 0 (nothing in common) to 1 (the same): the
@@ -128,11 +148,13 @@ var EDIT_SIMILARITY = 0.5;
 //      one note, edited. The most alike pairs are matched first.
 //   3. Anything left over was deleted, or is new.
 //
-// Returns { edits: [[beforeIndex, afterIndex]], deleted: [beforeIndex],
+// Returns { same: [[beforeIndex, afterIndex]] (text unchanged),
+//           edits: [[beforeIndex, afterIndex]], deleted: [beforeIndex],
 //           added: [afterIndex] }, each list in order.
 function diffNotes(before, after) {
   var usedBefore = {};
   var usedAfter = {};
+  var same = [];
 
   // 1. Unchanged texts. Two identical notes match one each.
   after.forEach(function(text, a) {
@@ -140,6 +162,7 @@ function diffNotes(before, after) {
       if (!usedBefore[b] && before[b] === text) {
         usedBefore[b] = true;
         usedAfter[a] = true;
+        same.push([b, a]);
         return;
       }
     }
@@ -173,7 +196,8 @@ function diffNotes(before, after) {
   edits.sort(function(x, y) { return x[0] - y[0]; });
 
   // 3. Deleted and new.
-  var result = { edits: edits, deleted: [], added: [] };
+  same.sort(function(x, y) { return x[0] - y[0]; });
+  var result = { same: same, edits: edits, deleted: [], added: [] };
   before.forEach(function(text, b) {
     if (!usedBefore[b]) {
       result.deleted.push(b);
@@ -281,8 +305,11 @@ module.exports = {
   SEPARATOR: SEPARATOR,
   byteLength: byteLength,
   fitToLimit: fitToLimit,
+  dateLine: dateLine,
+  parseDateLine: parseDateLine,
   boxText: boxText,
   parseBox: parseBox,
+  parseBoxEntries: parseBoxEntries,
   similarity: similarity,
   diffNotes: diffNotes,
   merge: merge

@@ -87,6 +87,10 @@
 // and the note screen use the same edge. Round screens centre their text.
 #define TEXT_LEFT PBL_IF_ROUND_ELSE(22, 10)
 
+// The note screen's hint that SELECT opens a menu: a black half circle on the
+// right edge, level with the button, as on the system's timeline pins.
+#define MENU_HINT_RADIUS 9
+
 // ---------------------------------------------------------------------------
 // Messages between the watch and the phone (must match src/pkjs/index.js)
 // ---------------------------------------------------------------------------
@@ -149,6 +153,7 @@ static Layer *s_note_strip;
 static ScrollLayer *s_scroll;
 static TextLayer *s_note_header;
 static TextLayer *s_note_body;
+static Layer *s_menu_hint;         // the half circle by the SELECT button
 static uint32_t s_note_id;        // the note on screen
 static char s_header_text[40];
 
@@ -1075,6 +1080,13 @@ static void prv_note_click_config(void *context) {
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_note_select_click);
 }
 
+// A circle centred on the layer's right edge: only its left half shows.
+static void prv_menu_hint_update_proc(Layer *layer, GContext *ctx) {
+  const GRect bounds = layer_get_bounds(layer);
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_circle(ctx, GPoint(bounds.size.w, bounds.size.h / 2), MENU_HINT_RADIUS);
+}
+
 static void prv_note_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   const GRect bounds = layer_get_bounds(root);
@@ -1108,10 +1120,17 @@ static void prv_note_load(Window *window) {
   scroll_layer_add_child(s_scroll, text_layer_get_layer(s_note_body));
   layer_add_child(root, scroll_layer_get_layer(s_scroll));
 
+  s_menu_hint = layer_create(GRect(bounds.size.w - MENU_HINT_RADIUS - 1,
+                                   bounds.size.h / 2 - MENU_HINT_RADIUS - 1,
+                                   MENU_HINT_RADIUS + 1, 2 * MENU_HINT_RADIUS + 3));
+  layer_set_update_proc(s_menu_hint, prv_menu_hint_update_proc);
+  layer_add_child(root, s_menu_hint);
+
   prv_note_refresh();
 }
 
 static void prv_note_unload(Window *window) {
+  layer_destroy(s_menu_hint);
   text_layer_destroy(s_note_header);
   text_layer_destroy(s_note_body);
   scroll_layer_destroy(s_scroll);

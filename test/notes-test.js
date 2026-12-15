@@ -33,10 +33,19 @@ test('a date line is only dropped as the first line of a note', function() {
       ['A\n2026-12-15 13:15', 'B']);
 });
 
-test('a changed date changes nothing', function() {
-  var before = rules.parseBox('2026-12-15 13:15\nA');
-  var after = rules.parseBox('1999-01-01 00:00\nA');
-  assert.deepStrictEqual(before, after);
+test('the date line is read as the note\'s date', function() {
+  assert.deepStrictEqual(
+      rules.parseBoxEntries('2026-12-15 13:15\nA\n---\nB\n---\n 2026-01-02 03:04 \n\nC'),
+      [{ text: 'A', date: '2026-12-15 13:15' }, { text: 'B', date: null },
+       { text: 'C', date: '2026-01-02 03:04' }]);
+});
+
+test('dates are read in the phone\'s time zone; impossible dates are not dates', function() {
+  assert.strictEqual(rules.parseDateLine('2026-12-15 13:15'), at(2026, 12, 15, 13, 15) - 7);
+  assert.strictEqual(rules.dateLine(rules.parseDateLine('2026-03-01 00:00')), '2026-03-01 00:00');
+  assert.strictEqual(rules.parseDateLine('2026-02-30 10:00'), null);
+  assert.strictEqual(rules.parseDateLine('2026-12-15 25:00'), null);
+  assert.strictEqual(rules.parseDateLine('15 Dec 2026'), null);
 });
 
 test('parse drops empty notes and trims blank lines and spaces', function() {
@@ -62,13 +71,25 @@ test('long notes are cut to 1000 bytes without splitting characters', function()
 
 // --- Edit detection ---------------------------------------------------------
 
+// diffNotes without its list of unchanged notes, which most tests don't need.
+function diff(before, after) {
+  var result = rules.diffNotes(before, after);
+  delete result.same;
+  return result;
+}
+
+test('unchanged notes are listed as the same, wherever they moved', function() {
+  assert.deepStrictEqual(rules.diffNotes(['A', 'B', 'C'], ['C', 'A', 'B x']).same,
+                         [[0, 1], [2, 0]]);
+});
+
 test('nothing changed', function() {
-  var d = rules.diffNotes(['a', 'b'], ['a', 'b']);
+  var d = diff(['a', 'b'], ['a', 'b']);
   assert.deepStrictEqual(d, { edits: [], deleted: [], added: [] });
 });
 
 test('new notes above an edited note', function() {
-  var d = rules.diffNotes(
+  var d = diff(
       ['Buy oat milk and bread on the way home'],
       ['Call the dentist about Thursday', 'Ideas for the garden',
        'Buy oat milk and bread on the way home, and coffee']);
@@ -78,7 +99,7 @@ test('new notes above an edited note', function() {
 });
 
 test('a deleted note and a new unrelated note are not an edit', function() {
-  var d = rules.diffNotes(['Keep', 'Old shopping list', 'Keep too'],
+  var d = diff(['Keep', 'Old shopping list', 'Keep too'],
                           ['Keep', 'Phone the bank', 'Keep too']);
   assert.deepStrictEqual(d.edits, []);
   assert.deepStrictEqual(d.deleted, [1]);
@@ -86,7 +107,7 @@ test('a deleted note and a new unrelated note are not an edit', function() {
 });
 
 test('typo fix and deletion elsewhere', function() {
-  var d = rules.diffNotes(['Meeting with Sam at 3', 'Pick up parcel', 'Gym'],
+  var d = diff(['Meeting with Sam at 3', 'Pick up parcel', 'Gym'],
                           ['Meeting with Sam at 4', 'Gym']);
   assert.deepStrictEqual(d.edits, [[0, 0]]);
   assert.deepStrictEqual(d.deleted, [1]);
@@ -94,12 +115,12 @@ test('typo fix and deletion elsewhere', function() {
 });
 
 test('moving notes around changes nothing', function() {
-  var d = rules.diffNotes(['a note', 'b note', 'c note'], ['c note', 'a note', 'b note']);
+  var d = diff(['a note', 'b note', 'c note'], ['c note', 'a note', 'b note']);
   assert.deepStrictEqual(d, { edits: [], deleted: [], added: [] });
 });
 
 test('moved and edited, with a new note', function() {
-  var d = rules.diffNotes(
+  var d = diff(
       ['Call the dentist about Thursday', 'Buy oat milk and bread on the way home', 'Ideas for the garden'],
       ['Call the dentist about moving Thursday to next week', 'Ideas for the garden',
        'Buy oat milk and bread on the way home', 'Book title: The Overstory']);
@@ -109,13 +130,13 @@ test('moved and edited, with a new note', function() {
 });
 
 test('two identical notes, one deleted', function() {
-  var d = rules.diffNotes(['same', 'same'], ['same']);
+  var d = diff(['same', 'same'], ['same']);
   assert.deepStrictEqual(d.deleted, [1]);
   assert.deepStrictEqual(d.added, []);
 });
 
 test('everything deleted', function() {
-  var d = rules.diffNotes(['a', 'b'], []);
+  var d = diff(['a', 'b'], []);
   assert.deepStrictEqual(d.deleted, [0, 1]);
 });
 
