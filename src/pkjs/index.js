@@ -4,7 +4,8 @@
 //   1. Keeps a copy of every note, so they can be read, edited and downloaded
 //      on the settings page. The rules for comparing and merging notes are
 //      in notes.js.
-//   2. Shows the settings page (built by Clay): all notes in one text box.
+//   2. Shows the settings page (built by Clay): all notes in one text box,
+//      and how the list on the watch looks.
 //   3. Keeps the phone's notes and the watch's notes in step.
 //
 // How the phone and the watch stay in step
@@ -66,12 +67,14 @@ var STORAGE_KEY = 'notes-plus-plus-state';
 // state.installId  which copy of the watch app that was (see main.c)
 // state.shown      the notes shown in the settings box when it was last
 //                  opened, in order: [{ id, text }]
+// state.settings   how the watch's list looks: { previewLines, showDate }
 
 function loadState() {
   try {
     var state = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (state && state.notes) {
       state.deleted = state.deleted || {};
+      state.settings = state.settings || defaultSettings();
       state.shown = (state.shown || []).filter(function(note) {
         return note && typeof note === 'object';
       });
@@ -80,7 +83,12 @@ function loadState() {
   } catch (e) {
     console.log('Could not read saved notes: ' + e);
   }
-  return { notes: {}, deleted: {}, lastSync: 0, installId: null, shown: [] };
+  return { notes: {}, deleted: {}, lastSync: 0, installId: null, shown: [],
+           settings: defaultSettings() };
+}
+
+function defaultSettings() {
+  return { previewLines: 2, showDate: false };
 }
 
 function saveState(state) {
@@ -145,9 +153,15 @@ function sendAll(messages, done) {
   sendNext();
 }
 
-// Asks the watch for its notes. Works only while the watch app is open.
+// Asks the watch for its notes, and gives it the settings. Works only while
+// the watch app is open; it says hello again every time the app opens.
 function sayHello() {
-  Pebble.sendAppMessage({ CMD: CMD.HELLO }, function() {}, function() {
+  var settings = loadState().settings;
+  Pebble.sendAppMessage({
+    CMD: CMD.HELLO,
+    PREVIEW_LINES: settings.previewLines,
+    SHOW_DATE: settings.showDate ? 1 : 0
+  }, function() {}, function() {
     console.log('The watch app is not open; it will sync when it opens');
   });
 }
@@ -213,6 +227,8 @@ Pebble.addEventListener('showConfiguration', function() {
   });
   saveState(state);
   clay.setSettings('NOTES', noteRules.boxText(notes));
+  clay.setSettings('PREVIEW_LINES', String(state.settings.previewLines));
+  clay.setSettings('SHOW_DATE', state.settings.showDate);
   Pebble.openURL(clay.generateUrl());
 });
 
@@ -231,6 +247,13 @@ Pebble.addEventListener('webviewclosed', function(e) {
   var text = settings.NOTES && settings.NOTES.value;
 
   var state = loadState();
+  if (settings.PREVIEW_LINES) {
+    var lines = parseInt(settings.PREVIEW_LINES.value, 10);
+    state.settings.previewLines = lines >= 1 && lines <= 3 ? lines : 2;
+  }
+  if (settings.SHOW_DATE) {
+    state.settings.showDate = !!settings.SHOW_DATE.value;
+  }
   // Compare with the notes as they were shown when the page opened, so only
   // what was changed in the box counts. (The watch may have changed other
   // notes while the page was open.)

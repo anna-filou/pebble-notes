@@ -1,38 +1,94 @@
-# Notes+
+# Notes++
 
-Voice notes for Pebble, with two additions over Simple Notes:
+Voice notes for Pebble, kept in step with your phone. Dictate a note on the
+watch, then read, edit or download it on your phone, or write a note on the
+phone and read it on the watch.
 
-1. **Append**: open a note, press SELECT (or tap), choose "Append (dictate)". New text goes on a new line.
-2. **Phone copy**: every note is mirrored to the phone. Open the app's settings (gear icon in the Pebble phone app) to read, copy one note, or "Copy all". Notes deleted on the watch stay on the phone under "Saved on phone only" until you remove them there.
+![The list of notes, a note, and the settings page](screenshots/emery_1_list.png)
 
-Other behaviour: SELECT on "+ New note" dictates; Quick Launch opens straight into dictation, saves, syncs and exits. Delete is under the same SELECT menu, with a confirm step.
+## How it works
 
-## Build & install
+- **+ New note** opens dictation. The note is saved on the watch.
+- Open a note to read it in full. SELECT gives **Append (dictate)**, which
+  adds to the note on a new line, and **Delete**.
+- The time and date are always shown at the top of the screen.
+- **Quick Launch:** assign Notes++ to a long press of UP or DOWN in the
+  watch's Settings → Quick Launch. It then opens straight into dictation,
+  saves the note, syncs it and closes.
+- Taps and swipes work on watches with a touch screen.
 
-    pebble build
-    pebble install --phone <PHONE_IP>      # enable LAN developer connection in the Pebble app first
-    # or: pebble install --emulator emery
+## Your notes on the phone
 
-Requires SDK 4.9.169+ (for touch on Time 2 / Round 2).
+Open the app's settings in the Pebble phone app. All notes are in one text
+box, newest first, with a line of three dashes (`---`) between notes.
+
+- Edit or delete any note, or write a new one, then press **Save**.
+- **Download as .txt** saves the box's text as a file.
+
+The watch and the phone each keep a copy of every note, so the watch works
+without the phone. They catch up whenever Notes++ is open on the watch and
+the phone is connected. If a note was changed on both sides in the meantime,
+the later change wins. A note deleted on one side is deleted on the other.
 
 ## Limits
 
-Watch storage is about 4 KB per app, so the watch holds roughly 3.5 KB of text total
-(max 30 notes, 1000 characters each). When it's full you'll get a message; delete a note
-on the watch and it stays safe on the phone.
+| Watch | Notes | Text in total |
+| --- | --- | --- |
+| Pebble Time 2, Pebble 2 Duo, Pebble Round 2 | 100 | about 20,000 characters |
+| Pebble Time, Pebble Time Round, Pebble 2 | 30 | about 3,000 characters |
 
-The phone copy lives in the Pebble app's storage for Notes+. Uninstalling the app or
-clearing the Pebble app's data removes it, so use "Copy all" to move things somewhere permanent.
+A note holds up to 1,000 characters. The newer watches give each app 1 MB of
+storage; the older ones 4 KB.
 
-## Icons
+Removing the app from the watch erases the watch's copy. The phone keeps its
+copy and sends it back when the app is installed again.
 
-- `resources/images/menu_icon~color.png` / `~bw.png`: 25×25 launcher icon (the SDK picks the right one per watch).
-- `store-assets/store_icon_144.png` and `store_icon_48.png`: large and small icons for the appstore listing, plus the source `store.svg`.
+## Design
 
-## Languages
+Black and white, built to look and feel like a stock Pebble app: system
+fonts, the standard menu and action menu, and a settings page made with
+[Clay](https://github.com/pebble-dev/clay).
 
-English, French, German, Spanish, Italian and Portuguese (Pebble's six system
-languages); anything else falls back to English. The watch UI follows the watch's language setting (including month
-names in dates); the settings page follows the watch too, falling back to the phone's
-language. To add one: a new string array in `src/c/main.c` (see the `STR_xx` arrays and
-`pick_language()`) and a new block in `STRINGS` in `src/pkjs/index.js`.
+## Building
+
+You need the [Pebble SDK](https://developer.repebble.com).
+
+```sh
+pebble package install @rebble/clay   # once, to fetch the settings library
+pebble build
+pebble install --emulator emery       # run in the emulator
+pebble install --cloudpebble          # or send to your own watch
+node test/notes-test.js               # tests for the phone-side rules
+```
+
+Built for every Pebble with a microphone: Pebble Time, Pebble Time Round,
+Pebble 2, Pebble 2 Duo, Pebble Time 2 and Pebble Round 2.
+
+## Project layout
+
+```
+src/c/main.c             the watch app
+src/pkjs/index.js        phone side: stores the notes and syncs with the watch
+src/pkjs/notes.js        the rules: the settings box's text, edits, merging
+src/pkjs/config.js       the settings page
+src/pkjs/textarea.js     multi-line text box for the settings page
+src/pkjs/page-script.js  button colours and the Download button
+test/notes-test.js       tests for notes.js
+resources/images/        launcher icon
+design/icons/            launcher icon candidates and the script that draws them
+screenshots/             screenshots
+notes/                   preferences
+```
+
+## Credits
+
+- Based on [Notes+](https://apps.repebble.com) by Derek Pomery (version
+  1.1.0), which added appending and a phone copy of the notes. Notes+ was
+  itself inspired by a Simple Notes app. Thank you, Derek.
+- Notes++ adds the clock strip, writing and editing notes on the phone with
+  sync in both directions, and a stock Clay settings page.
+
+## Licence
+
+Not decided yet. Notes+ was published without a licence, so its author's
+permission is needed first.

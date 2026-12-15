@@ -49,6 +49,32 @@ module.exports = [
     ]
   },
   {
+    type: 'section',
+    items: [
+      {
+        type: 'heading',
+        defaultValue: 'List on the watch'
+      },
+      {
+        type: 'select',
+        messageKey: 'PREVIEW_LINES',
+        label: 'Preview lines',
+        defaultValue: '2',
+        options: [
+          { label: '1', value: '1' },
+          { label: '2', value: '2' },
+          { label: '3', value: '3' }
+        ]
+      },
+      {
+        type: 'toggle',
+        messageKey: 'SHOW_DATE',
+        label: 'Show date',
+        defaultValue: false
+      }
+    ]
+  },
+  {
     type: 'submit',
     defaultValue: 'Save'
   }

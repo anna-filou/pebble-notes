@@ -35,7 +35,9 @@
       "NOTE_ID",
       "NOTE_TIME",
       "NOTE_TEXT",
-      "INSTALL_ID"
+      "INSTALL_ID",
+      "SHOW_DATE",
+      "PREVIEW_LINES"
     ],
     "resources": {
       "media": [

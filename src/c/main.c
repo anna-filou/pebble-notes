@@ -44,6 +44,8 @@
 #define NOTE_HEADER_BYTES 8
 #define KEY_DELETED 2          // notes deleted here that the phone hasn't seen yet
 #define KEY_INSTALL_ID 3       // a random number, made the first time the app runs
+#define KEY_SHOW_DATE 4        // settings from the phone: show dates in the list
+#define KEY_PREVIEW_LINES 5    // and how many lines of each note the list shows
 #define KEY_NOTE_BASE 100
 
 #define MAX_DELETED 30         // deletions remembered until the phone has them
@@ -55,15 +57,27 @@
 // Layout
 // ---------------------------------------------------------------------------
 
-// The strip at the top of every screen, with the time and the date. The time
-// uses the 24-point bold system font and the date the 24-point regular one,
-// as in 3 Tasks. In both, digits and capitals are 14 pixels tall and start 10
+// The strip at the top of every screen, with the time and the date, in black
+// on white. The time uses the 24-point bold system font and the date the
+// 24-point regular one, as in 3 Tasks. In both, digits and capitals are 14 pixels tall and start 10
 // pixels below the top of their text box.
 #define STRIP_HEIGHT PBL_IF_ROUND_ELSE(42, 28)
 #define STRIP_TEXT_BOX_HEIGHT 30
 #define STRIP_DIGIT_HEIGHT 14
 #define STRIP_DIGIT_TOP 10
 #define TIME_DATE_GAP 6        // space between the time and the date's slash
+
+// The list. The "+" row is short; a note's row fits its preview (1 to 3
+// lines of the 24-point bold font, as set on the phone) and, if chosen, the
+// date in the 18-point regular font.
+#define PLUS_ROW_HEIGHT PBL_IF_ROUND_ELSE(44, 40)
+#define PLUS_SIZE 15             // the "+": 15 pixels across, lines 3 thick
+#define PLUS_THICKNESS 3
+#define PREVIEW_LINE_HEIGHT 24   // one line of the 24-point font
+#define ROW_TEXT_TOP (-2)        // the text box starts a little above the row
+#define ROW_BOTTOM_SPACE 10      // space under the last line
+#define DATE_LINE_HEIGHT 20      // the date's line, under the preview
+#define PREVIEW_BYTES 160        // enough text for three lines
 
 // Left edge of text. The stock menu starts its text 11 pixels in; the clock
 // and the note screen use the same edge. Round screens centre their text.
@@ -117,6 +131,10 @@ static int s_deleted_count;
 // before. If the app is removed and installed again its notes are gone; a new
 // number stops the phone from taking that as "every note was deleted".
 static uint32_t s_install_id;
+
+// Settings from the phone.
+static bool s_show_date = false;
+static int s_preview_lines = 2;
 
 static Window *s_main_window;
 static Layer *s_main_strip;
@@ -324,6 +342,12 @@ static void prv_load(void) {
     srand(time(NULL));
     s_install_id = ((uint32_t)rand() << 16) ^ (uint32_t)rand() ^ (uint32_t)time(NULL);
     persist_write_int(KEY_INSTALL_ID, (int32_t)s_install_id);
+  }
+  if (persist_exists(KEY_SHOW_DATE)) {
+    s_show_date = persist_read_bool(KEY_SHOW_DATE);
+  }
+  if (persist_exists(KEY_PREVIEW_LINES)) {
+    s_preview_lines = persist_read_int(KEY_PREVIEW_LINES);
   }
   if (persist_exists(KEY_DELETED)) {
     const int size = persist_read_data(KEY_DELETED, s_deleted, sizeof(s_deleted));
@@ -628,6 +652,27 @@ static void prv_receive_remove(uint32_t id, uint32_t when) {
   prv_notes_changed();
 }
 
+// The phone sends its settings with every hello.
+static void prv_receive_settings(DictionaryIterator *it) {
+  const Tuple *show_date = dict_find(it, MESSAGE_KEY_SHOW_DATE);
+  const Tuple *lines = dict_find(it, MESSAGE_KEY_PREVIEW_LINES);
+  bool changed = false;
+  if (show_date && (show_date->value->int32 != 0) != s_show_date) {
+    s_show_date = show_date->value->int32 != 0;
+    persist_write_bool(KEY_SHOW_DATE, s_show_date);
+    changed = true;
+  }
+  if (lines && lines->value->int32 >= 1 && lines->value->int32 <= 3 &&
+      lines->value->int32 != s_preview_lines) {
+    s_preview_lines = lines->value->int32;
+    persist_write_int(KEY_PREVIEW_LINES, s_preview_lines);
+    changed = true;
+  }
+  if (changed) {
+    prv_notes_changed();
+  }
+}
+
 static void prv_inbox_received(DictionaryIterator *it, void *context) {
   const Tuple *cmd = dict_find(it, MESSAGE_KEY_CMD);
   if (!cmd) {
@@ -639,6 +684,7 @@ static void prv_inbox_received(DictionaryIterator *it, void *context) {
 
   switch (cmd->value->int32) {
     case CMD_HELLO:
+      prv_receive_settings(it);
       s_phone_ready = true;
       prv_request_sync();
       break;
@@ -679,11 +725,11 @@ static void prv_inbox_received(DictionaryIterator *it, void *context) {
 // ---------------------------------------------------------------------------
 
 // Draws the time in bold and the date ("/ TUE 15") in the regular weight,
-// on black. Both stand on the same baseline. On round screens the pair is
+// in black on white. Both stand on the same baseline. On round screens the pair is
 // centred.
 static void prv_strip_update_proc(Layer *layer, GContext *ctx) {
   const GRect bounds = layer_get_bounds(layer);
-  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_context_set_fill_color(ctx, GColorWhite);
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
 
   char time_text[12];
@@ -722,7 +768,7 @@ static void prv_strip_update_proc(Layer *layer, GContext *ctx) {
                                            (bounds.size.h - STRIP_DIGIT_HEIGHT) / 2);
   const int y = digits_top - STRIP_DIGIT_TOP;
 
-  graphics_context_set_text_color(ctx, GColorWhite);
+  graphics_context_set_text_color(ctx, GColorBlack);
   graphics_draw_text(ctx, time_text, time_font,
                      GRect(x, y, time_width + 4, STRIP_TEXT_BOX_HEIGHT),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
@@ -997,31 +1043,72 @@ static void prv_open_note(uint32_t id) {
 // ---------------------------------------------------------------------------
 
 static uint16_t prv_menu_rows(MenuLayer *menu, uint16_t section, void *context) {
-  return s_count + 1;  // "+ New note", then the notes
+  return s_count + 1;  // the "+" row, then the notes
+}
+
+// The start of a note on one stream of text: line breaks become spaces.
+static void prv_preview_text(const Note *note, char *buffer) {
+  const int len = prv_fit_utf8(note->text, PREVIEW_BYTES);
+  for (int i = 0; i < len; i++) {
+    buffer[i] = note->text[i] == '\n' ? ' ' : note->text[i];
+  }
+  buffer[len] = '\0';
+}
+
+// The box a note's preview is drawn in: as many lines as it needs, up to the
+// number set on the phone. Longer notes end with "...".
+static GRect prv_preview_box(const char *preview, int row_width) {
+  const GRect limit = GRect(TEXT_LEFT, ROW_TEXT_TOP, row_width - 2 * TEXT_LEFT,
+                            s_preview_lines * PREVIEW_LINE_HEIGHT + 8);
+  const GSize size = graphics_text_layout_get_content_size(
+      preview, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD), limit,
+      GTextOverflowModeTrailingEllipsis,
+      PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft));
+  return GRect(limit.origin.x, limit.origin.y, limit.size.w, size.h);
 }
 
 static int16_t prv_menu_cell_height(MenuLayer *menu, MenuIndex *index, void *context) {
-  return PBL_IF_ROUND_ELSE(menu_layer_is_index_selected(menu, index) ? 60 : 40, 52);
+  if (index->row == 0) {
+    return PLUS_ROW_HEIGHT;
+  }
+  char preview[PREVIEW_BYTES + 1];
+  prv_preview_text(&s_notes[index->row - 1], preview);
+  const int width = layer_get_bounds(menu_layer_get_layer(menu)).size.w;
+  const GRect box = prv_preview_box(preview, width);
+  return box.origin.y + box.size.h + (s_show_date ? DATE_LINE_HEIGHT : 0) +
+         ROW_BOTTOM_SPACE;
 }
 
 static void prv_menu_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index,
                               void *context) {
+  const GRect bounds = layer_get_bounds(cell);
   if (index->row == 0) {
-    menu_cell_basic_draw(ctx, cell, "+ New note",
-                         s_count ? "Dictate" : "No notes yet", NULL);
+    // A "+", centred: starts dictation for a new note. Drawn as two bars, in
+    // the row's text colour (white when the row is selected).
+    graphics_context_set_fill_color(
+        ctx, menu_cell_layer_is_highlighted(cell) ? GColorWhite : GColorBlack);
+    const int x = (bounds.size.w - PLUS_SIZE) / 2;
+    const int y = (bounds.size.h - PLUS_SIZE) / 2;
+    const int middle = (PLUS_SIZE - PLUS_THICKNESS) / 2;
+    graphics_fill_rect(ctx, GRect(x, y + middle, PLUS_SIZE, PLUS_THICKNESS), 0, GCornerNone);
+    graphics_fill_rect(ctx, GRect(x + middle, y, PLUS_THICKNESS, PLUS_SIZE), 0, GCornerNone);
     return;
   }
   const Note *note = &s_notes[index->row - 1];
-  // The start of the note on one line; the menu cuts it off with "...".
-  char preview[64];
-  const int len = prv_fit_utf8(note->text, sizeof(preview) - 1);
-  for (int i = 0; i < len; i++) {
-    preview[i] = note->text[i] == '\n' ? ' ' : note->text[i];
+  char preview[PREVIEW_BYTES + 1];
+  prv_preview_text(note, preview);
+  const GRect box = prv_preview_box(preview, bounds.size.w);
+  const GTextAlignment align = PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft);
+  graphics_draw_text(ctx, preview, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                     box, GTextOverflowModeTrailingEllipsis, align, NULL);
+  if (s_show_date) {
+    char when[40];
+    prv_format_time(note->id, when, sizeof(when));
+    graphics_draw_text(ctx, when, fonts_get_system_font(FONT_KEY_GOTHIC_18),
+                       GRect(box.origin.x, box.origin.y + box.size.h, box.size.w,
+                             DATE_LINE_HEIGHT + 4),
+                       GTextOverflowModeTrailingEllipsis, align, NULL);
   }
-  preview[len] = '\0';
-  char when[40];
-  prv_format_time(note->id, when, sizeof(when));
-  menu_cell_basic_draw(ctx, cell, preview, when, NULL);
 }
 
 static void prv_menu_select(MenuLayer *menu, MenuIndex *index, void *context) {

@@ -13,8 +13,5 @@ node_modules/
 .claude/
 .cursor/
 
-# A personal comparison picture that shows another developer's app.
-design/before-after.png
-
 # Scratch screenshots taken while developing.
 /screenshot.png
