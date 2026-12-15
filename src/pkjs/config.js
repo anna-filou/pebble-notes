@@ -82,7 +82,7 @@ var config = [
         type: 'text',
         defaultValue:
           '<span style="display: block; text-wrap: pretty">' +
-          'Dictate a time (“Take pills at 8pm”, “Call mum tomorrow”) and the ' +
+          'Dictate a time (“Take pills at 8pm”, “Call Mom tomorrow”) and the ' +
           'watch offers to make it a timeline reminder instead of a&nbsp;note.' +
           '</span>'
       },
