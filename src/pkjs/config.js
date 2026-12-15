@@ -3,7 +3,7 @@
 // Clay turns this list into the page you see in the Pebble phone app. Every
 // piece here is a stock Clay piece except "textarea", the multi-line box,
 // which Clay does not include. That one is defined in textarea.js (the same
-// file as in 3 Tasks). The Download button is a stock Clay button; what it
+// file as in 3 Tasks). The Copy button is a stock Clay button; what it
 // does is set in page-script.js.
 
 // The text at the top. maxNotes is the most notes the watch holds (100, or
@@ -39,8 +39,8 @@ var config = [
       },
       {
         type: 'button',
-        id: 'download',
-        defaultValue: 'Download as .txt',
+        id: 'copy',
+        defaultValue: 'Copy all notes',
         primary: false
       }
     ]

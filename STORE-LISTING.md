@@ -26,7 +26,7 @@ Say “Buy oat milk” to save a note, or “Call Mom at 6 pm” and Notes++ ask
 
 Add to an existing note by dictating another line, or move a note to the top of the list to keep it top of mind. On Pebble Time 2 and Pebble Round 2, press Back from dictation to type on the watch keypad instead.
 
-To write, edit, or download notes on your phone, open Notes++ settings in the Pebble app. Notes sync both ways when Notes++ is open on the watch and your phone is connected.
+To write, edit, or copy notes on your phone, open Notes++ settings in the Pebble app. Notes sync both ways when Notes++ is open on the watch and your phone is connected.
 
 Setting a reminder by voice requires a connected phone and works in English.
 
@@ -47,8 +47,10 @@ Tools & Utilities (where Notes+ and most note apps are).
   dictation and reminders.
 - Screenshots: screenshots/<platform>_<n>_<what>.png. Upload the first five
   of each platform, in order; the first is the app's picture in store lists.
-  emery and gabbro (the touch watches) end with the keypad; the others with
-  the note's menu.
+  The first is the list with 1 line per note and dates shown; emery and
+  gabbro (the touch watches) end with the keypad, the others with the note's
+  menu. The banner and the README show the list with 3 lines and no dates
+  (emery_8_list_3_lines.png).
 
 ## Source code
 

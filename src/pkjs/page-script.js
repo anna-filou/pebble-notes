@@ -7,10 +7,13 @@
 //      resting: black on #FF7E4D  (stock: white on #FF4700)
 //      pressed: black on #FF5F5F  (stock: white on #FF0000)
 //
-// 2. The "Download as .txt" button saves the box's text as notes.txt.
-//    Where the phone offers a share sheet for files, that is used instead
-//    (on iPhone it includes "Save to Files"). The box's current text is
-//    saved, including edits not yet saved with Save.
+// 2. The "Copy all notes" button copies the box's text to the phone's
+//    clipboard, to paste into a notes app, a mail or a file. The box's
+//    current text is copied, including edits not yet saved with Save.
+//    It copies rather than downloads: the Pebble app's settings view (on
+//    Android and iPhone) has no download handling, and the page is a data:
+//    URL, where the share sheet and navigator.clipboard are not allowed.
+//    execCommand('copy') on selected text works there.
 //
 // 3. Full-width items. Clay pads every item in a section 0.75rem on each
 //    side, and the styles of selects, toggles, inputs, colours and sliders
@@ -49,31 +52,43 @@ module.exports = function() {
     ' .section > .component.component-checkbox { padding-right: 0.375rem; }';
   document.head.appendChild(style);
 
-  // 2. Download.
-  function download(text) {
-    var name = 'notes.txt';
+  // 2. Copy all notes. The text goes into a hidden box, is selected and
+  // copied; returns whether the copy worked. (readonly keeps the phone's
+  // keyboard closed; setSelectionRange is what selects it on iPhone; 16px
+  // stops iPhone zooming in.)
+  function copy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '0';
+    area.style.left = '0';
+    area.style.opacity = '0';
+    area.style.fontSize = '16px';
+    document.body.appendChild(area);
+    area.focus();
+    area.select();
+    area.setSelectionRange(0, text.length);
+    var copied = false;
     try {
-      var file = new File([text], name, { type: 'text/plain' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        navigator.share({ files: [file] }).catch(function() {});
-        return;
-      }
+      copied = document.execCommand('copy');
     } catch (e) {
-      // No File or share support: fall through to a plain download.
+      copied = false;
     }
-    var link = document.createElement('a');
-    link.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(text);
-    link.download = name;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    document.body.removeChild(area);
+    return copied;
   }
 
   clayConfig.on(clayConfig.EVENTS.AFTER_BUILD, function() {
     var box = clayConfig.getItemByMessageKey('NOTES');
-    var button = clayConfig.getItemById('download');
+    var button = clayConfig.getItemById('copy');
+    var label = button.get();
+    var timer = null;
     button.on('click', function() {
-      download(box.get());
+      // The button says what happened for 2 s, then goes back.
+      button.set(copy(box.get()) ? 'Copied' : 'Couldn’t copy');
+      clearTimeout(timer);
+      timer = setTimeout(function() { button.set(label); }, 2000);
     });
   });
 };

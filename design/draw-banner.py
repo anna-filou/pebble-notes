@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 BACKGROUND = '#FFAA00'  # Chrome Yellow, as the store icons
 BORDER = '#AA5500'      # Windsor Tan, a darker shade of it
-SHOTS = ['screenshots/emery_1_list.png',
+SHOTS = ['screenshots/emery_8_list_3_lines.png',  # 3 lines, no dates
          'design/banner-dictation.png',  # the watch's dictation screen, emery, 10:30
          'screenshots/emery_3_reminder.png']
 # Each label: its text, and the screenshots it spans.

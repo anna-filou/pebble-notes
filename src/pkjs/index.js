@@ -1,7 +1,7 @@
 // Notes++ - phone side.
 //
 // This code runs inside the Pebble app on the phone. It does three jobs:
-//   1. Keeps a copy of every note, so they can be read, edited and downloaded
+//   1. Keeps a copy of every note, so they can be read, edited and copied
 //      on the settings page. The rules for comparing and merging notes are
 //      in notes.js.
 //   2. Shows the settings page (built by Clay): all notes in one text box,
@@ -38,7 +38,7 @@ var noteRules = require('./notes');
 
 // We handle opening and closing the settings page ourselves (below) instead of
 // letting Clay send the box's text straight to the watch. pageScript sets the
-// button colours and makes the Download button work.
+// button colours and makes the Copy button work.
 var clay = new Clay(clayConfig, pageScript, { autoHandleEvents: false });
 clay.registerComponent(textareaComponent);
 

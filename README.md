@@ -3,13 +3,13 @@
 [![Get it on the Pebble App Store](https://img.shields.io/badge/Get_it_on-Pebble_App_Store-FFAA00)](https://apps.repebble.com/5a5a858e2e3c43a1add323e8)
 
 Dictate notes on your Pebble, kept in step with your phone. Read, edit or
-download them on your phone, or write a note on the phone and read it on the
+copy them on your phone, or write a note on the phone and read it on the
 watch. Say a time ("Take pills at 8pm") and Notes++ offers to set a timeline
 reminder instead.
 
 <table>
   <tr>
-    <td align="center"><img src="screenshots/emery_1_list.png" alt="The list of notes" width="200"><br>The list</td>
+    <td align="center"><img src="screenshots/emery_8_list_3_lines.png" alt="The list of notes" width="200"><br>The list</td>
     <td align="center"><img src="screenshots/emery_2_note.png" alt="A note" width="200"><br>A note</td>
     <td align="center"><img src="screenshots/emery_6_actions.png" alt="Append, push to top or delete" width="200"><br>Its menu</td>
     <td align="center"><img src="screenshots/emery_5_keypad.png" alt="The keypad" width="200"><br>The keypad</td>
@@ -112,7 +112,7 @@ note starts with the date it was made, such as `2026-12-15 13:15`.
   box to move it on the watch; a new note goes where you write it.
 - Change a note's date by changing its date line. A new note without one is
   dated when you save it.
-- **Download as .txt** saves the box's text as a file.
+- **Copy all notes** copies the box's text, to paste into another app.
 - **List on the watch:** how many lines of each note the list shows (1, 2
   or 3), and whether it shows the date.
 - **Reminders:** when the watch looks for a time (Quick Launch and the app,
@@ -187,7 +187,7 @@ src/pkjs/index.js        phone side: stores the notes and syncs with the watch
 src/pkjs/notes.js        the rules: the settings box's text, edits, merging
 src/pkjs/config.js       the settings page
 src/pkjs/textarea.js     multi-line text box for the settings page
-src/pkjs/page-script.js  button colours, full-width items, the Download button
+src/pkjs/page-script.js  button colours, full-width items, the Copy button
 test/notes-test.js       tests for notes.js
 test/t9-test.c           tests for t9.c
 test/when-test.c         tests for when.c

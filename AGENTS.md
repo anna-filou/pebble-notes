@@ -3,7 +3,7 @@
 Notes++ is a Pebble watchapp for voice notes. Notes are dictated on the watch
 and kept in step with the phone in both directions: on the phone (the app's
 settings page, built with Clay) they can be read, edited, deleted, written
-and downloaded. The watch side is written in C; the phone side is PebbleKit
+and copied. The watch side is written in C; the phone side is PebbleKit
 JS. It is based on Notes+ by Derek Pomery (see README.md, Credits).
 Since 2.0, dictated text with a time in it can become a timeline reminder
 instead of a note.
@@ -84,7 +84,7 @@ src/pkjs/index.js        - Phone side: stores the notes, syncs with the watch, s
 src/pkjs/notes.js        - The rules: settings box text, edit detection, merging (no Pebble APIs)
 src/pkjs/config.js       - The settings page, described for Clay
 src/pkjs/textarea.js     - Multi-line text box (a Clay custom component, same as 3 Tasks)
-src/pkjs/page-script.js  - Clay custom function: button colours, full-width items, Download button
+src/pkjs/page-script.js  - Clay custom function: button colours, full-width items, Copy button
 test/notes-test.js       - Tests for notes.js: node test/notes-test.js
 test/t9-test.c           - Tests for t9.c: gcc -I src/c -o /tmp/t9-test test/t9-test.c src/c/t9.c && /tmp/t9-test
 test/when-test.c         - Tests for when.c: gcc -I src/c -o /tmp/when-test test/when-test.c src/c/when.c && /tmp/when-test
