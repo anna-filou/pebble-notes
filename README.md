@@ -11,7 +11,9 @@ phone and read it on the watch.
 - The **+** at the top of the list opens dictation. The note is saved on the
   watch. Each note in the list shows its first lines.
 - Open a note to read it in full. SELECT gives **Append (dictate)**, which
-  adds to the note on a new line, and **Delete**.
+  adds to the note on a new line, **Push to top**, and **Delete**. Notes are
+  listed by when they were made, so pushing a note to the top gives it
+  today's date.
 - The time and date are always shown at the top of the screen.
 - **Quick Launch:** assign Notes++ to a long press of UP or DOWN in the
   watch's Settings → Quick Launch. It then opens straight into dictation,

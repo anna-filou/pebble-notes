@@ -2,8 +2,9 @@
 //
 // The main screen lists the notes, newest first, under a strip that shows the
 // time and the date. The "+" starts dictation. Opening a note shows it in
-// full; SELECT on it offers "Append (dictate)" and "Delete". On a touch
-// screen, a keypad (keyboard.c) takes over if dictation fails or is cancelled.
+// full; SELECT on it offers "Append (dictate)", "Push to top" and "Delete".
+// On a touch screen, a keypad (keyboard.c) takes over if dictation fails or
+// is cancelled.
 //
 // Notes can also be written, edited and deleted on the phone, in the app's
 // settings page. The watch keeps its own copy of every note, so it works with
@@ -156,7 +157,7 @@ static bool s_dictating_new;      // true: a new note; false: append to s_note_i
 
 static ActionMenuLevel *s_action_root;
 static int s_chosen_action;
-enum { ACTION_NONE, ACTION_APPEND, ACTION_DELETE };
+enum { ACTION_NONE, ACTION_APPEND, ACTION_TOP, ACTION_DELETE };
 
 static bool s_quick_launch;
 static bool s_exit_pending;
@@ -479,6 +480,41 @@ static void prv_delete_note(uint32_t id) {
   prv_remove_note(index);
   prv_remember_deleted(id, (uint32_t)time(NULL));
   prv_request_sync();
+}
+
+// Moves a note to the top of the list. The list is sorted by when notes were
+// made, so the note becomes one made now: it gets a new id (and date), and
+// the old id is recorded as deleted. The phone sees the same thing: one note
+// gone, one new. Returns the note's new id, or 0 if it couldn't be saved.
+static uint32_t prv_push_to_top(uint32_t id) {
+  const int index = prv_find_note(id);
+  if (index < 0) {
+    return 0;
+  }
+  const uint32_t now = (uint32_t)time(NULL);
+  uint32_t new_id = now;
+  if (s_count > 0 && s_notes[0].id >= new_id) {
+    new_id = s_notes[0].id + 1;  // the top note was made "later" (clock change)
+  }
+  while (prv_find_note(new_id) >= 0 || prv_deleted_time(new_id) != 0) {
+    new_id++;
+  }
+
+  // Same slot and text, new id: no extra storage needed.
+  Note note = s_notes[index];
+  for (int i = index; i < s_count - 1; i++) {
+    s_notes[i] = s_notes[i + 1];
+  }
+  s_count--;
+  note.id = new_id;
+  note.changed = now;
+  prv_insert_sorted(note);
+  if (!prv_write_note(&s_notes[prv_find_note(new_id)])) {
+    return 0;
+  }
+  prv_remember_deleted(id, now);
+  prv_request_sync();
+  return new_id;
 }
 
 // ---------------------------------------------------------------------------
@@ -978,6 +1014,18 @@ static void prv_actions_closed(ActionMenu *menu, const ActionMenuItem *item,
   s_chosen_action = ACTION_NONE;
   if (action == ACTION_APPEND) {
     prv_start_dictation(false);
+  } else if (action == ACTION_TOP) {
+    const uint32_t new_id = prv_push_to_top(s_note_id);
+    if (!new_id) {
+      prv_show_message("Couldn't save.\nStorage may be full.");
+      return;
+    }
+    // Back to the list, with the note selected at the top.
+    s_note_id = new_id;
+    prv_notes_changed();
+    menu_layer_set_selected_index(s_menu, (MenuIndex) { .section = 0, .row = 1 },
+                                  MenuRowAlignCenter, false);
+    window_stack_remove(s_note_window, true);
   } else if (action == ACTION_DELETE) {
     prv_delete_note(s_note_id);
     prv_notes_changed();
@@ -989,9 +1037,13 @@ static void prv_open_note_actions(void) {
     return;
   }
   s_chosen_action = ACTION_NONE;
-  s_action_root = action_menu_level_create(2);
+  s_action_root = action_menu_level_create(3);
   action_menu_level_add_action(s_action_root, "Append (dictate)",
                                prv_action_performed, (void *)(uintptr_t)ACTION_APPEND);
+  if (prv_find_note(s_note_id) > 0) {  // not already at the top
+    action_menu_level_add_action(s_action_root, "Push to top",
+                                 prv_action_performed, (void *)(uintptr_t)ACTION_TOP);
+  }
   ActionMenuLevel *confirm = action_menu_level_create(1);
   action_menu_level_add_action(confirm, "Yes, delete", prv_action_performed,
                                (void *)(uintptr_t)ACTION_DELETE);

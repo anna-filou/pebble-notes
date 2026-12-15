@@ -100,8 +100,10 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
    dictation; the other rows show the start of each note (1 to 3 lines, and
    optionally the date, as set on the phone).
 2. **Note window**: the clock strip above a `ScrollLayer` with the date and
-   the note. SELECT opens a stock `ActionMenu`: Append (dictate), Delete
-   (with a confirmation level).
+   the note. SELECT opens a stock `ActionMenu`: Append (dictate), Push to
+   top (not on the top note; gives the note a new id, the current time, and
+   records the old id as deleted, so sync needs nothing new), Delete (with a
+   confirmation level).
 3. **Quick Launch**: when `launch_reason()` is `APP_LAUNCH_QUICK_LAUNCH`, the
    app dictates a note, saves, syncs and exits.
 4. **Storage**: each note in a slot of four `persist` keys (id, last change,
