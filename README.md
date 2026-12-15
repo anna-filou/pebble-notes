@@ -9,7 +9,7 @@ becomes a timeline reminder instead.
 
 ## How it works
 
-- The **+** at the top of the list opens dictation. The note is saved on the
+- **+ New** at the top of the list opens dictation. The note is saved on the
   watch. Each note in the list shows its first lines.
 - Open a note to read it in full. The half circle on the right edge shows
   that SELECT opens a menu: **Append (dictate)**, which adds to the note on
