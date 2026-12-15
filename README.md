@@ -1,9 +1,11 @@
 # Notes++
 
-Voice notes for Pebble, kept in step with your phone. Dictate a note on the
-watch, then read, edit or download it on your phone, or write a note on the
-phone and read it on the watch. Say a time ("Take pills at 8pm") and it
-becomes a timeline reminder instead.
+[![Get it on the Pebble App Store](https://img.shields.io/badge/Get_it_on-Pebble_App_Store-FFAA00)](https://apps.repebble.com/5a5a858e2e3c43a1add323e8)
+
+Dictate notes on your Pebble, kept in step with your phone. Read, edit or
+download them on your phone, or write a note on the phone and read it on the
+watch. Say a time ("Take pills at 8pm") and Notes++ offers to set a timeline
+reminder instead.
 
 <table>
   <tr>
@@ -200,10 +202,9 @@ STORE-CHECKLIST.md       what the Pebble store needs
 
 - Based on [Notes+](https://apps.repebble.com/notes_6c3b99402ffd45569323b7aa)
   by Derek Pomery (version 1.1.0, [source](https://m8y.org/pebble/)), which
-  added appending and a phone copy of the notes. Notes+ was itself inspired
-  by an app called “Simple Notes”. No author was listed, but it’s likely
+  added appending and a phone copy of the notes. Notes+ was inspired by
   [Simple Notes](https://apps.repebble.com/simple-notes_a34cb50e5ee0477abf0a4780)
-  by [ciabattarichri](https://github.com/ciabattarichri).
+  by [Christian Ciabattari](https://github.com/ciabattarichri).
 - The bell and the warning sign are Pebble's own icons, from
   [PebbleOS](https://github.com/coredevices/PebbleOS) (Apache 2.0). The
   smiling star is Pebble's confirmation animation, from Pebble's

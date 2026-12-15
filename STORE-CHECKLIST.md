@@ -35,7 +35,7 @@ The text to paste (name, descriptions, category) is in STORE-LISTING.md.
 
 ## After publishing
 
-- [ ] Store badge at the top of `README.md`, linking to the store page. Use the app's link from the store (`https://apps.repebble.com/<name>_<id>`) and the hex of the store icon's background (`FFAA00`):
+- [x] Store badge at the top of `README.md`, linking to the store page. Use the app's link from the store (`https://apps.repebble.com/<name>_<id>`) and the hex of the store icon's background (`FFAA00`):
 
   ```markdown
   [![Get it on the Pebble App Store](https://img.shields.io/badge/Get_it_on-Pebble_App_Store-COLOUR)](STORE_LINK)
