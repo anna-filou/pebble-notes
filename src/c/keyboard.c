@@ -26,6 +26,7 @@
 // circle. Rectangular screens: full width, at the bottom.
 #define ROUND_KEY_WIDTH 62
 #define ROUND_KEYPAD_BOTTOM_SPACE 44
+#define ROUND_TEXT_HEIGHT 30   // the line of text above the keypad
 
 #define TEXT_LEFT PBL_IF_ROUND_ELSE(30, 10)
 #define TEXT_LINES PBL_IF_ROUND_ELSE(1, 2)
@@ -424,8 +425,11 @@ static void prv_load(Window *window) {
   s_keypad = GRect(0, bounds.size.h - height, bounds.size.w, height);
 #endif
 
-  s_text_layer = layer_create(GRect(0, strip_height, bounds.size.w,
-                                    s_keypad.origin.y - strip_height));
+  // On round screens the line of text sits just above the keypad, where the
+  // screen is wide enough for it, whatever the height of the strip.
+  const int text_top = PBL_IF_ROUND_ELSE(s_keypad.origin.y - ROUND_TEXT_HEIGHT, strip_height);
+  s_text_layer = layer_create(GRect(0, text_top, bounds.size.w,
+                                    s_keypad.origin.y - text_top));
   layer_set_update_proc(s_text_layer, prv_text_update_proc);
   layer_add_child(root, s_text_layer);
 
