@@ -83,10 +83,14 @@
 // on white. The time uses the 24-point bold system font and the date the
 // 24-point regular one, as in 3 Tasks. In both, digits and capitals are 14 pixels tall and start 10
 // pixels below the top of their text box.
-#define STRIP_HEIGHT PBL_IF_ROUND_ELSE(32, 28)
+// Round screens show the time alone, smaller (18-point bold, as the
+// watch's own status bar is small there): its digits are 11 pixels tall and
+// start 7 pixels down.
+#define STRIP_HEIGHT PBL_IF_ROUND_ELSE(26, 28)
+#define STRIP_TIME_FONT PBL_IF_ROUND_ELSE(FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_24_BOLD)
 #define STRIP_TEXT_BOX_HEIGHT 30
-#define STRIP_DIGIT_HEIGHT 14
-#define STRIP_DIGIT_TOP 10
+#define STRIP_DIGIT_HEIGHT PBL_IF_ROUND_ELSE(11, 14)
+#define STRIP_DIGIT_TOP PBL_IF_ROUND_ELSE(7, 10)
 #define TIME_DATE_GAP 6        // space between the time and the date's slash
 
 // The list. The "+ New" row is short; a note's row fits its preview (1 to 3
@@ -1014,7 +1018,7 @@ static void prv_strip_update_proc(Layer *layer, GContext *ctx) {
   char date_text[20];
   snprintf(date_text, sizeof(date_text), "/ %s %d", weekday, today->tm_mday);
 
-  const GFont time_font = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
+  const GFont time_font = fonts_get_system_font(STRIP_TIME_FONT);
   const GFont date_font = fonts_get_system_font(FONT_KEY_GOTHIC_24);
   const GRect measure = GRect(0, 0, bounds.size.w, STRIP_TEXT_BOX_HEIGHT);
   const int time_width = graphics_text_layout_get_content_size(
@@ -1031,7 +1035,7 @@ static void prv_strip_update_proc(Layer *layer, GContext *ctx) {
 #endif
   // Digits vertically centred in the strip (on round screens, in its lower
   // part, where the screen is wide enough for them).
-  const int digits_top = PBL_IF_ROUND_ELSE(bounds.size.h - 8 - STRIP_DIGIT_HEIGHT,
+  const int digits_top = PBL_IF_ROUND_ELSE(bounds.size.h - 7 - STRIP_DIGIT_HEIGHT,
                                            (bounds.size.h - STRIP_DIGIT_HEIGHT) / 2);
   const int y = digits_top - STRIP_DIGIT_TOP;
 
