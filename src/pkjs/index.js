@@ -54,8 +54,13 @@ var CMD = {
   REMOVE: 7,   // phone -> watch: delete this note
   DONE: 8,     // phone -> watch: no more changes; we are in step
   REMIND: 9,   // watch -> phone: make this reminder
-  REMINDED: 10 // phone -> watch: done (COUNT 1) or failed (COUNT 0)
+  REMINDED: 10 // phone -> watch: COUNT says how it went (REMINDED_...)
 };
+
+// How a reminder went (COUNT in CMD.REMINDED)
+var REMINDED_FAILED = 0;
+var REMINDED_OK = 1;
+var REMINDED_NOT_ALLOWED = 2;  // the user hasn't allowed Notes++ on the timeline
 
 var STORAGE_KEY = 'notes-plus-plus-state';
 
@@ -251,14 +256,43 @@ Pebble.addEventListener('appmessage', function(e) {
     incoming = null;
     receiveSnapshot(snapshot);  // only ever merge a complete list
   } else if (p.CMD === CMD.REMIND) {
-    var made = insertReminder(p.NOTE_ID, p.REMIND_AT, p.NOTE_TEXT || 'Reminder');
-    Pebble.sendAppMessage({ CMD: CMD.REMINDED, NOTE_ID: p.NOTE_ID, COUNT: made ? 1 : 0 });
+    makeReminder(p.NOTE_ID, p.REMIND_AT, p.NOTE_TEXT || 'Reminder');
   }
 });
 
 // ---------------------------------------------------------------------------
 // Reminders
 // ---------------------------------------------------------------------------
+
+// Makes the reminder and tells the watch how it went. The Pebble app asks
+// the user to allow Notes++ on the timeline when it is installed (Timeline
+// in usesPermissions, package.json). Until they allow it, the Pebble app
+// drops pins without saying so; hence the check first. Asking for a pin
+// anyway shows the user the question again.
+function makeReminder(id, at, title) {
+  function answer(result) {
+    Pebble.sendAppMessage({ CMD: CMD.REMINDED, NOTE_ID: id, COUNT: result });
+  }
+  if (!Pebble.permissions || typeof Pebble.permissions.query !== 'function') {
+    // A phone app without permissions: pins are always allowed.
+    answer(insertReminder(id, at, title) ? REMINDED_OK : REMINDED_FAILED);
+    return;
+  }
+  Pebble.permissions.query('Timeline').then(function(state) {
+    if (state === 'granted') {
+      answer(insertReminder(id, at, title) ? REMINDED_OK : REMINDED_FAILED);
+    } else {
+      console.log('Timeline not allowed (' + state + ')');
+      if (state === 'prompt') {
+        insertReminder(id, at, title);  // dropped, but asks the user again
+      }
+      answer(REMINDED_NOT_ALLOWED);
+    }
+  }, function(error) {
+    console.log('Could not check the timeline permission: ' + error);
+    answer(insertReminder(id, at, title) ? REMINDED_OK : REMINDED_FAILED);
+  });
+}
 
 // Puts a pin on the timeline at the time, with a reminder (one buzz) at the
 // same time. at is the watch's local time, "2026-12-15 20:00". Returns true

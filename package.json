@@ -1,7 +1,7 @@
 {
   "name": "notes-plus-plus",
   "author": "PET Projects",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "keywords": [
     "pebble-app"
   ],
@@ -27,6 +27,12 @@
     },
     "capabilities": [
       "configurable"
+    ],
+    "usesPermissions": [
+      {
+        "name": "Timeline",
+        "reason": "To put the reminders you dictate on your timeline"
+      }
     ],
     "messageKeys": [
       "NOTES",

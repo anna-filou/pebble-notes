@@ -119,8 +119,11 @@ enum {
   CMD_REMOVE = 7,   // phone -> watch: delete this note
   CMD_DONE = 8,     // phone -> watch: no more changes; we are in step
   CMD_REMIND = 9,   // watch -> phone: make this reminder
-  CMD_REMINDED = 10,  // phone -> watch: done (COUNT 1) or failed (COUNT 0)
+  CMD_REMINDED = 10,  // phone -> watch: COUNT says how it went (REMINDED_...)
 };
+
+// How a reminder went (COUNT in CMD_REMINDED)
+enum { REMINDED_FAILED = 0, REMINDED_OK = 1, REMINDED_NOT_ALLOWED = 2 };
 
 // When dictation looks for a reminder (a setting on the phone)
 enum { REMINDERS_OFF = 0, REMINDERS_QUICK_LAUNCH = 1, REMINDERS_EVERYWHERE = 2 };
@@ -778,7 +781,7 @@ static void prv_receive_settings(DictionaryIterator *it) {
   }
 }
 
-static void prv_reminder_answered(uint32_t id, bool made);
+static void prv_reminder_answered(uint32_t id, int result);
 
 static void prv_inbox_received(DictionaryIterator *it, void *context) {
   const Tuple *cmd = dict_find(it, MESSAGE_KEY_CMD);
@@ -799,7 +802,8 @@ static void prv_inbox_received(DictionaryIterator *it, void *context) {
       break;
     case CMD_REMINDED: {
       const Tuple *ok = dict_find(it, MESSAGE_KEY_COUNT);
-      prv_reminder_answered(id ? id->value->uint32 : 0, ok && ok->value->int32 == 1);
+      prv_reminder_answered(id ? id->value->uint32 : 0,
+                            ok ? ok->value->int32 : REMINDED_FAILED);
       break;
     }
     case CMD_PUT:
@@ -1087,13 +1091,15 @@ static void prv_reminder_as_note(const char *message) {
   }
 }
 
-static void prv_reminder_answered(uint32_t id, bool made) {
+static void prv_reminder_answered(uint32_t id, int result) {
   if (s_remind_state == REMIND_IDLE || id != s_remind_id) {
     return;
   }
-  if (made) {
+  if (result == REMINDED_OK) {
     prv_reminder_done();
     prv_show_message("Reminder set");
+  } else if (result == REMINDED_NOT_ALLOWED) {
+    prv_reminder_as_note("Allow timeline\nin the Pebble app.\nSaved as a note.");
   } else {
     prv_reminder_as_note("Couldn't set\nthe reminder:\nsaved as a note");
   }

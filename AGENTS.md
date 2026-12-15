@@ -144,8 +144,15 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
    A match opens `reminder_screen.c`: SELECT sends `CMD_REMIND` (9) with
    `REMIND_AT` as local "YYYY-MM-DD HH:MM"; the phone calls
    `Pebble.insertTimelinePin` (a local pin with one reminder at the same
-   time) and answers `CMD_REMINDED` (10, `COUNT` 1 or 0). No connection, a
-   failure or no answer within 8 s saves the text as a note. The reminder
+   time) and answers `CMD_REMINDED` (10, `COUNT`: 0 failed, 1 made, 2 not
+   allowed). No connection, a failure, no permission or no answer within
+   8 s saves the text as a note. Pins need the `Timeline` permission,
+   declared in `usesPermissions` in package.json so the Pebble app asks at
+   install (the SDK builds with `manifestVersion` 2). Without it, the Pebble
+   app drops pins silently, so the phone checks `Pebble.permissions.query`
+   first (missing in the emulator's phone, where pins are always allowed).
+   Permissions are described in the SDK docs' plugins guide
+   (guides/plugins/preview, "Permissions"). The reminder
    shares the outbox with the sync, so it is sent only while the sync is not
    sending. Reminders are not stored on the watch or phone.
 

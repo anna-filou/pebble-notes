@@ -40,6 +40,11 @@ The phone makes the pin, so it has to be connected. If it isn't, or doesn't
 answer within 8 seconds, the text is saved as a note ("No phone: saved as a
 note"). Once the pin is on the watch, it buzzes even with the phone away.
 
+The Pebble app asks you to allow Notes++ on your timeline when you install
+it. If you haven't allowed it, the watch says "Allow timeline in the Pebble
+app" and saves the text as a note; the Pebble app asks again. You can
+change it on Notes++'s page in the Pebble app.
+
 What counts as a time:
 
 | You say | Reminder |
