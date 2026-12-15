@@ -5,7 +5,19 @@ watch, then read, edit or download it on your phone, or write a note on the
 phone and read it on the watch. Say a time ("Take pills at 8pm") and it
 becomes a timeline reminder instead.
 
-<img src="screenshots/emery_1_list.png" alt="The list of notes" width="200"> <img src="screenshots/emery_2_note.png" alt="A note" width="200"> <img src="screenshots/emery_3_actions.png" alt="Append or delete" width="200"> <img src="screenshots/emery_4_keypad.png" alt="The keypad" width="200"> <img src="screenshots/emery_5_reminder.png" alt="A reminder" width="200">
+<table>
+  <tr>
+    <td align="center"><img src="screenshots/emery_1_list.png" alt="The list of notes" width="200"><br>The list</td>
+    <td align="center"><img src="screenshots/emery_2_note.png" alt="A note" width="200"><br>A note</td>
+    <td align="center"><img src="screenshots/emery_3_actions.png" alt="Append, push to top or delete" width="200"><br>Its menu</td>
+    <td align="center"><img src="screenshots/emery_4_keypad.png" alt="The keypad" width="200"><br>The keypad</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="screenshots/emery_5_reminder.png" alt="A reminder" width="200"><br>A reminder</td>
+    <td align="center"><img src="screenshots/emery_6_reminder_set.png" alt="Reminder set" width="200"><br>Reminder set</td>
+    <td align="center"><img src="screenshots/emery_7_saved_as_note.png" alt="Couldn’t set the reminder, so it was saved as a note" width="200"><br>No phone: saved as a note</td>
+  </tr>
+</table>
 
 ## How it works
 
