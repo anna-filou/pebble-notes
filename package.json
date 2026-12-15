@@ -1,7 +1,7 @@
 {
   "name": "notes-plus-plus",
   "author": "PET Projects",
-  "version": "1.4.1",
+  "version": "2.0.0",
   "keywords": [
     "pebble-app"
   ],
@@ -38,7 +38,10 @@
       "INSTALL_ID",
       "SHOW_DATE",
       "PREVIEW_LINES",
-      "NOTE_RANK"
+      "NOTE_RANK",
+      "REMINDERS",
+      "REMIND_DEFAULT",
+      "REMIND_AT"
     ],
     "resources": {
       "media": [
@@ -47,6 +50,16 @@
           "name": "IMAGE_MENU_ICON",
           "file": "images/menu_icon.png",
           "menuIcon": true
+        },
+        {
+          "type": "bitmap",
+          "name": "ICON_CHECK",
+          "file": "images/action_bar_icon_check.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "ICON_NOTE",
+          "file": "images/action_bar_icon_note.png"
         }
       ]
     }

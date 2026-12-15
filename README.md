@@ -2,9 +2,10 @@
 
 Voice notes for Pebble, kept in step with your phone. Dictate a note on the
 watch, then read, edit or download it on your phone, or write a note on the
-phone and read it on the watch.
+phone and read it on the watch. Say a time ("Take pills at 8pm") and it
+becomes a timeline reminder instead.
 
-<img src="screenshots/emery_1_list.png" alt="The list of notes" width="200"> <img src="screenshots/emery_2_note.png" alt="A note" width="200"> <img src="screenshots/emery_3_actions.png" alt="Append or delete" width="200"> <img src="screenshots/emery_4_keypad.png" alt="The keypad" width="200">
+<img src="screenshots/emery_1_list.png" alt="The list of notes" width="200"> <img src="screenshots/emery_2_note.png" alt="A note" width="200"> <img src="screenshots/emery_3_actions.png" alt="Append or delete" width="200"> <img src="screenshots/emery_4_keypad.png" alt="The keypad" width="200"> <img src="screenshots/emery_5_reminder.png" alt="A reminder" width="200">
 
 ## How it works
 
@@ -19,6 +20,47 @@ phone and read it on the watch.
   watch's Settings → Quick Launch. It then opens straight into dictation
   and then shows the list with the new note.
 - Taps and swipes work on watches with a touch screen.
+
+## Reminders
+
+If a new note has a time in it, such as "Take pills at 8pm", the watch
+offers to make it a reminder instead. It shows when, and the text without
+the time words ("Take pills"):
+
+- SELECT sets the reminder: a pin on the timeline at that time, and one buzz
+  when it comes. How it buzzes is up to the watch's notification settings,
+  as for every timeline reminder.
+- DOWN saves the text as a note instead.
+- BACK discards it.
+
+The reminder is not added to the list of notes. To remove it, open its pin
+on the timeline and choose Remove.
+
+The phone makes the pin, so it has to be connected. If it isn't, or doesn't
+answer within 8 seconds, the text is saved as a note ("No phone: saved as a
+note"). Once the pin is on the watch, it buzzes even with the phone away.
+
+What counts as a time:
+
+| You say | Reminder |
+| --- | --- |
+| "8pm", "8 p.m.", "8:30", "20:00", "at 20.30" | then |
+| "at 8", "8 o'clock" (no am or pm) | the next 8 o'clock, morning or evening |
+| "at 12" | the next noon or midnight |
+| "noon", "midnight" | 12:00, 00:00 |
+| "in 20 minutes", "in 2 hours", "in an hour", "in half an hour" | that long from now |
+| "tomorrow", "the day after tomorrow", "Friday", "December 20", "in 3 days" | that day at 10:00 (set on the phone) |
+| "tomorrow at 2pm", "Friday at 3pm", "December 20 at 10am" | that day and time |
+| "tomorrow at 2" (a day, no am or pm) | read as a 24-hour clock: 02:00 |
+| "tonight at 8", "at 8 in the evening", "at 8 in the morning" | 20:00, 20:00, 08:00 |
+
+- A weekday is always 1 to 7 days ahead: "Tuesday", said on a Tuesday, is
+  next week's. A date that has passed this year is next year's.
+- A number on its own is not a time: "Buy 8 eggs" stays a note.
+- "Today", "tonight" or "this evening" without a time stay a note.
+- Repeating reminders aren't possible on the timeline: "every day at 8pm"
+  makes one reminder, at the next 20:00, titled "... every day".
+- English only.
 
 ## Typing instead of dictating
 
@@ -51,6 +93,9 @@ note starts with the date it was made, such as `2026-12-15 13:15`.
 - **Download as .txt** saves the box's text as a file.
 - **List on the watch:** how many lines of each note the list shows (1, 2
   or 3), and whether it shows the date.
+- **Reminders:** when the watch looks for a time (Quick Launch and the app,
+  Quick Launch only, or never), and the time for a day without one (10:00
+  unless you change it).
 
 <img src="screenshots/phone_settings.png" alt="The settings page" width="300">
 
@@ -75,7 +120,7 @@ copy and sends it back when the app is installed again.
 ## Design
 
 Black and white, built to look and feel like a stock Pebble app: system
-fonts, the standard menu and action menu, and a settings page made with
+fonts, the standard menu, action menu and action bar, and a settings page made with
 [Clay](https://github.com/pebble-dev/clay).
 
 ## Building
@@ -89,6 +134,7 @@ pebble install --emulator emery       # run in the emulator
 pebble install --cloudpebble          # or send to your own watch
 node test/notes-test.js               # tests for the phone-side rules
 gcc -I src/c -o /tmp/t9-test test/t9-test.c src/c/t9.c && /tmp/t9-test   # tests for the keypad rules
+gcc -I src/c -o /tmp/when-test test/when-test.c src/c/when.c && /tmp/when-test   # tests for reminder times
 ```
 
 Built for every Pebble with a microphone: Pebble Time, Pebble Time Round,
@@ -100,6 +146,8 @@ Pebble 2, Pebble 2 Duo, Pebble Time 2 and Pebble Round 2.
 src/c/main.c             the watch app
 src/c/keyboard.c         the touch keypad: drawing and touches
 src/c/t9.c               the keypad's typing rules
+src/c/when.c             finds a reminder time in dictated text
+src/c/reminder_screen.c  the screen that offers a reminder
 src/pkjs/index.js        phone side: stores the notes and syncs with the watch
 src/pkjs/notes.js        the rules: the settings box's text, edits, merging
 src/pkjs/config.js       the settings page
@@ -107,10 +155,11 @@ src/pkjs/textarea.js     multi-line text box for the settings page
 src/pkjs/page-script.js  button colours and the Download button
 test/notes-test.js       tests for notes.js
 test/t9-test.c           tests for t9.c
-resources/images/        launcher icon
+test/when-test.c         tests for when.c
+resources/images/        launcher icon, action bar icons (tick, note)
 design/icons/candidates/ launcher icon candidates and the scripts that draw them
 screenshots/             screenshots (emulator, clock set to 10:30)
-notes/                   preferences
+notes/                   preferences and ideas for later
 ```
 
 ## Credits
@@ -119,7 +168,8 @@ notes/                   preferences
   1.1.0), which added appending and a phone copy of the notes. Notes+ was
   itself inspired by a Simple Notes app. Thank you, Derek.
 - Notes++ adds the clock strip, writing and editing notes on the phone with
-  sync in both directions, and a stock Clay settings page.
+  sync in both directions, timeline reminders, a touch keypad, and a stock
+  Clay settings page.
 
 ## Licence
 

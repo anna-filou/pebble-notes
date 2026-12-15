@@ -7,6 +7,9 @@
 // pushed notes go to the top, and the phone can reorder them.
 // On a touch screen, a keypad (keyboard.c) takes over if dictation fails or
 // is cancelled.
+// If a new note has a time in it ("Take pills at 8pm", when.c), the app offers
+// to make it a timeline reminder instead (reminder_screen.c). The phone makes
+// the pin; without the phone, the text is saved as a note.
 //
 // Notes can also be written, edited and deleted on the phone, in the app's
 // settings page. The watch keeps its own copy of every note, so it works with
@@ -19,6 +22,8 @@
 #include <pebble.h>
 
 #include "keyboard.h"
+#include "reminder_screen.h"
+#include "when.h"
 
 // ---------------------------------------------------------------------------
 // Limits (MAX_TEXT_BYTES must match the phone code in src/pkjs/index.js)
@@ -56,6 +61,8 @@
 #define KEY_SHOW_DATE 4        // settings from the phone: show dates in the list
 #define KEY_PREVIEW_LINES 5    // and how many lines of each note the list shows
 #define KEY_FORMAT 6           // 2 once notes are stored with their place
+#define KEY_REMINDERS 7        // settings from the phone: when to look for reminders
+#define KEY_REMIND_DEFAULT 8   // and the time for a day without one (minutes)
 #define STORAGE_FORMAT 2
 #define KEY_NOTE_BASE 100
 
@@ -111,7 +118,13 @@ enum {
   CMD_PUT = 6,      // phone -> watch: add this note, or replace it
   CMD_REMOVE = 7,   // phone -> watch: delete this note
   CMD_DONE = 8,     // phone -> watch: no more changes; we are in step
+  CMD_REMIND = 9,   // watch -> phone: make this reminder
+  CMD_REMINDED = 10,  // phone -> watch: done (COUNT 1) or failed (COUNT 0)
 };
+
+// When dictation looks for a reminder (a setting on the phone)
+enum { REMINDERS_OFF = 0, REMINDERS_QUICK_LAUNCH = 1, REMINDERS_EVERYWHERE = 2 };
+#define REMIND_WAIT_MS 8000    // how long to wait for the phone to make one
 
 #define INBOX_SIZE 1200        // fits one full note and its details
 #define OUTBOX_SIZE 1200
@@ -151,6 +164,8 @@ static uint32_t s_install_id;
 // Settings from the phone.
 static bool s_show_date = false;
 static int s_preview_lines = 2;
+static int s_reminders = REMINDERS_EVERYWHERE;
+static int s_remind_default = 10 * 60;  // 10:00
 
 static Window *s_main_window;
 static Layer *s_main_strip;
@@ -167,6 +182,7 @@ static char s_header_text[40];
 
 static DictationSession *s_dictation;
 static bool s_dictating_new;      // true: a new note; false: append to s_note_id
+static bool s_quick_launch;       // this dictation was started by Quick Launch
 
 static ActionMenuLevel *s_action_root;
 static int s_chosen_action;
@@ -175,6 +191,9 @@ enum { ACTION_NONE, ACTION_APPEND, ACTION_TOP, ACTION_DELETE };
 static void prv_request_sync(void);
 static void prv_show_message(const char *text);
 static void prv_notes_changed(void);
+static void prv_send_reminder(void);
+static bool prv_reminder_sent(void);
+static bool prv_reminder_failed(void);
 
 // ---------------------------------------------------------------------------
 // Text helpers
@@ -396,6 +415,12 @@ static void prv_load(void) {
   if (persist_exists(KEY_PREVIEW_LINES)) {
     s_preview_lines = persist_read_int(KEY_PREVIEW_LINES);
   }
+  if (persist_exists(KEY_REMINDERS)) {
+    s_reminders = persist_read_int(KEY_REMINDERS);
+  }
+  if (persist_exists(KEY_REMIND_DEFAULT)) {
+    s_remind_default = persist_read_int(KEY_REMIND_DEFAULT);
+  }
   if (persist_exists(KEY_DELETED)) {
     const int size = persist_read_data(KEY_DELETED, s_deleted, sizeof(s_deleted));
     s_deleted_count = size > 0 ? size / (int)sizeof(Deleted) : 0;
@@ -578,6 +603,7 @@ static void prv_sync_finished(void) {
     s_sync_again = false;
     prv_request_sync();
   }
+  prv_send_reminder();
 }
 
 static void prv_reply_timeout(void *data) {
@@ -655,6 +681,9 @@ static void prv_request_sync(void) {
 }
 
 static void prv_outbox_sent(DictionaryIterator *it, void *context) {
+  if (prv_reminder_sent()) {
+    return;  // that was the reminder, not part of the sync
+  }
   if (s_sync_state != SYNC_SENDING) {
     return;
   }
@@ -667,6 +696,7 @@ static void prv_outbox_sent(DictionaryIterator *it, void *context) {
     // END has arrived. Wait for the phone's changes and its "done".
     s_sync_state = SYNC_WAITING;
     s_reply_timer = app_timer_register(REPLY_TIMEOUT_MS, prv_reply_timeout, NULL);
+    prv_send_reminder();
     return;
   }
   prv_send_next();
@@ -674,6 +704,9 @@ static void prv_outbox_sent(DictionaryIterator *it, void *context) {
 
 static void prv_outbox_failed(DictionaryIterator *it, AppMessageResult reason,
                               void *context) {
+  if (prv_reminder_failed()) {
+    return;  // the reminder: it is tried again until REMIND_WAIT_MS is up
+  }
   if (s_sync_state == SYNC_SENDING) {
     prv_schedule_retry();
   }
@@ -728,10 +761,24 @@ static void prv_receive_settings(DictionaryIterator *it) {
     persist_write_int(KEY_PREVIEW_LINES, s_preview_lines);
     changed = true;
   }
+  const Tuple *reminders = dict_find(it, MESSAGE_KEY_REMINDERS);
+  if (reminders && reminders->value->int32 >= REMINDERS_OFF &&
+      reminders->value->int32 <= REMINDERS_EVERYWHERE) {
+    s_reminders = reminders->value->int32;
+    persist_write_int(KEY_REMINDERS, s_reminders);
+  }
+  const Tuple *remind_default = dict_find(it, MESSAGE_KEY_REMIND_DEFAULT);
+  if (remind_default && remind_default->value->int32 >= 0 &&
+      remind_default->value->int32 < 24 * 60) {
+    s_remind_default = remind_default->value->int32;
+    persist_write_int(KEY_REMIND_DEFAULT, s_remind_default);
+  }
   if (changed) {
     prv_notes_changed();
   }
 }
+
+static void prv_reminder_answered(uint32_t id, bool made);
 
 static void prv_inbox_received(DictionaryIterator *it, void *context) {
   const Tuple *cmd = dict_find(it, MESSAGE_KEY_CMD);
@@ -748,7 +795,13 @@ static void prv_inbox_received(DictionaryIterator *it, void *context) {
       prv_receive_settings(it);
       s_phone_ready = true;
       prv_request_sync();
+      prv_send_reminder();
       break;
+    case CMD_REMINDED: {
+      const Tuple *ok = dict_find(it, MESSAGE_KEY_COUNT);
+      prv_reminder_answered(id ? id->value->uint32 : 0, ok && ok->value->int32 == 1);
+      break;
+    }
     case CMD_PUT:
       if (id && when && text) {
         if (s_sync_state == SYNC_SENDING) {
@@ -834,10 +887,14 @@ static void prv_strip_update_proc(Layer *layer, GContext *ctx) {
   graphics_draw_text(ctx, time_text, time_font,
                      GRect(x, y, time_width + 4, STRIP_TEXT_BOX_HEIGHT),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-  graphics_draw_text(ctx, date_text, date_font,
-                     GRect(x + time_width + TIME_DATE_GAP, y, date_width + 4,
-                           STRIP_TEXT_BOX_HEIGHT),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  // The date only where it fits (beside an action bar on the smaller
+  // screens, it doesn't).
+  if (x + time_width + TIME_DATE_GAP + date_width <= bounds.size.w) {
+    graphics_draw_text(ctx, date_text, date_font,
+                       GRect(x + time_width + TIME_DATE_GAP, y, date_width + 4,
+                             STRIP_TEXT_BOX_HEIGHT),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  }
 
   // A thin line along the bottom, so the strip stands apart from what is
   // under it.
@@ -861,6 +918,7 @@ static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
     layer_mark_dirty(s_note_strip);
   }
   keyboard_minute_tick();
+  reminder_screen_minute_tick();
 }
 
 // ---------------------------------------------------------------------------
@@ -940,10 +998,161 @@ static void prv_save_text(const char *text) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Reminders
+// ---------------------------------------------------------------------------
+//
+// After SELECT on the reminder screen, the watch asks the phone to make the
+// pin (CMD_REMIND) and waits up to REMIND_WAIT_MS for its answer
+// (CMD_REMINDED). It sends once the sync is not sending, as the two share
+// the outbox. If the phone is not connected, says it failed, or doesn't
+// answer in time, the text is saved as a note.
+
+typedef enum { REMIND_IDLE, REMIND_WAITING, REMIND_IN_FLIGHT, REMIND_SENT } RemindState;
+
+static RemindState s_remind_state = REMIND_IDLE;
+static uint32_t s_remind_id;                    // names the pin on the phone
+static WhenTime s_remind_at;
+static char s_remind_title[DICTATION_BUFFER];
+static char s_remind_text[MAX_TEXT_BYTES + 1];  // all of it, for a note instead
+static AppTimer *s_remind_timer;                // gives up after REMIND_WAIT_MS
+static AppTimer *s_remind_retry;
+
+static void prv_remind_retry(void *data) {
+  s_remind_retry = NULL;
+  prv_send_reminder();
+}
+
+static void prv_send_reminder(void) {
+  if (s_remind_state != REMIND_WAITING || !s_phone_ready ||
+      s_sync_state == SYNC_SENDING || s_remind_retry) {
+    return;
+  }
+  DictionaryIterator *out;
+  if (app_message_outbox_begin(&out) != APP_MSG_OK) {
+    s_remind_retry = app_timer_register(500, prv_remind_retry, NULL);
+    return;
+  }
+  char at[20];
+  snprintf(at, sizeof(at), "%04d-%02d-%02d %02d:%02d", s_remind_at.year, s_remind_at.month,
+           s_remind_at.day, s_remind_at.hour, s_remind_at.minute);
+  dict_write_int32(out, MESSAGE_KEY_CMD, CMD_REMIND);
+  dict_write_uint32(out, MESSAGE_KEY_NOTE_ID, s_remind_id);
+  dict_write_cstring(out, MESSAGE_KEY_REMIND_AT, at);
+  dict_write_cstring(out, MESSAGE_KEY_NOTE_TEXT, s_remind_title);
+  app_message_outbox_send();
+  s_remind_state = REMIND_IN_FLIGHT;
+}
+
+// Called when a message has gone: true if it was the reminder.
+static bool prv_reminder_sent(void) {
+  if (s_remind_state != REMIND_IN_FLIGHT) {
+    return false;
+  }
+  s_remind_state = REMIND_SENT;
+  return true;
+}
+
+// Called when a message could not be sent: true if it was the reminder,
+// which is then tried again shortly.
+static bool prv_reminder_failed(void) {
+  if (s_remind_state != REMIND_IN_FLIGHT) {
+    return false;
+  }
+  s_remind_state = REMIND_WAITING;
+  if (!s_remind_retry) {
+    s_remind_retry = app_timer_register(500, prv_remind_retry, NULL);
+  }
+  return true;
+}
+
+static void prv_reminder_done(void) {
+  s_remind_state = REMIND_IDLE;
+  if (s_remind_timer) {
+    app_timer_cancel(s_remind_timer);
+    s_remind_timer = NULL;
+  }
+  if (s_remind_retry) {
+    app_timer_cancel(s_remind_retry);
+    s_remind_retry = NULL;
+  }
+}
+
+static void prv_reminder_as_note(const char *message) {
+  prv_reminder_done();
+  s_dictating_new = true;
+  prv_save_text(s_remind_text);
+  if (message) {
+    prv_show_message(message);
+  }
+}
+
+static void prv_reminder_answered(uint32_t id, bool made) {
+  if (s_remind_state == REMIND_IDLE || id != s_remind_id) {
+    return;
+  }
+  if (made) {
+    prv_reminder_done();
+    prv_show_message("Reminder set");
+  } else {
+    prv_reminder_as_note("Couldn't set\nthe reminder:\nsaved as a note");
+  }
+}
+
+static void prv_reminder_timeout(void *data) {
+  s_remind_timer = NULL;
+  if (s_remind_state == REMIND_SENT) {
+    // The phone has it but didn't answer: it may still make the pin.
+    APP_LOG(APP_LOG_LEVEL_WARNING, "The phone did not answer about the reminder");
+  }
+  prv_reminder_as_note("No phone:\nsaved as a note");
+}
+
+static void prv_reminder_chosen(ReminderChoice choice) {
+  if (choice == REMINDER_AS_NOTE) {
+    s_dictating_new = true;
+    prv_save_text(s_remind_text);
+    return;
+  }
+  if (!connection_service_peek_pebble_app_connection()) {
+    prv_reminder_as_note("No phone:\nsaved as a note");
+    return;
+  }
+  s_remind_id = (uint32_t)time(NULL);
+  s_remind_state = REMIND_WAITING;
+  s_remind_timer = app_timer_register(REMIND_WAIT_MS, prv_reminder_timeout, NULL);
+  prv_send_reminder();
+}
+
+// New text from dictation or the keypad: a reminder if it has a time in it
+// (and the settings allow), otherwise a note or the end of the open note.
+static void prv_new_text(const char *text) {
+  const bool from_quick_launch = s_quick_launch;
+  s_quick_launch = false;
+  const bool look = s_dictating_new && s_remind_state == REMIND_IDLE &&
+                    (s_reminders == REMINDERS_EVERYWHERE ||
+                     (s_reminders == REMINDERS_QUICK_LAUNCH && from_quick_launch));
+  if (look) {
+    const time_t now = time(NULL);
+    const struct tm *local = localtime(&now);
+    const WhenTime today = { local->tm_year + 1900, local->tm_mon + 1, local->tm_mday,
+                             local->tm_hour, local->tm_min };
+    if (when_find(text, today, s_remind_default, &s_remind_at, s_remind_title,
+                  sizeof(s_remind_title))) {
+      strncpy(s_remind_text, text, sizeof(s_remind_text) - 1);
+      s_remind_text[sizeof(s_remind_text) - 1] = '\0';
+      reminder_screen_open(s_remind_at, s_remind_title, prv_strip_create, prv_reminder_chosen);
+      return;
+    }
+  }
+  prv_save_text(text);
+}
+
 static void prv_keyboard_done(const char *text) {
   if (text) {
-    prv_save_text(text);
+    prv_new_text(text);
   }
+  s_quick_launch = false;
 }
 
 // How many bytes the keypad may take: a whole note, or what is left of the
@@ -961,17 +1170,20 @@ static void prv_dictation_done(DictationSession *session,
                                DictationSessionStatus status,
                                char *transcription, void *context) {
   if (status == DictationSessionStatusSuccess && transcription && transcription[0]) {
-    prv_save_text(transcription);
+    prv_new_text(transcription);
     return;
   }
   // Dictation failed or was cancelled. On a touchscreen, offer the keypad.
   if (keyboard_available() && prv_room_for_text() > 0) {
     keyboard_open(prv_room_for_text(), prv_strip_create, prv_keyboard_done);
+    return;
   }
+  s_quick_launch = false;
 }
 
 static void prv_start_dictation(bool new_note) {
   s_dictating_new = new_note;
+  s_quick_launch = false;
   if (!s_dictation) {
     s_dictation = dictation_session_create(DICTATION_BUFFER, prv_dictation_done, NULL);
   }
@@ -1299,10 +1511,15 @@ static void prv_init(void) {
   // Quick Launch opens straight into dictation; the app stays open after.
   if (launch_reason() == APP_LAUNCH_QUICK_LAUNCH) {
     prv_start_dictation(true);
+    s_quick_launch = true;
   }
 }
 
 static void prv_deinit(void) {
+  if (s_remind_state != REMIND_IDLE) {
+    // Closed while waiting for the phone: keep the text as a note.
+    prv_add_note(s_remind_text);
+  }
   tick_timer_service_unsubscribe();
   if (s_dictation) {
     dictation_session_destroy(s_dictation);

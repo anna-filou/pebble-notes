@@ -76,6 +76,41 @@ module.exports = [
     ]
   },
   {
+    type: 'section',
+    items: [
+      {
+        type: 'heading',
+        defaultValue: 'Reminders'
+      },
+      {
+        type: 'text',
+        defaultValue:
+          '<span style="display: block; text-wrap: pretty">' +
+          'Dictate a time ("Take pills at 8pm", "Call mum tomorrow") and the ' +
+          'watch offers to make it a timeline reminder instead of a&nbsp;note.' +
+          '</span>'
+      },
+      {
+        type: 'select',
+        messageKey: 'REMINDERS',
+        label: 'Look for a time',
+        defaultValue: '2',
+        options: [
+          { label: 'Quick Launch and app', value: '2' },
+          { label: 'Quick Launch only', value: '1' },
+          { label: 'Never', value: '0' }
+        ]
+      },
+      {
+        type: 'input',
+        messageKey: 'REMIND_DEFAULT',
+        label: 'Time for a day without one',
+        defaultValue: '10:00',
+        attributes: { type: 'time' }
+      }
+    ]
+  },
+  {
     type: 'submit',
     defaultValue: 'Save'
   }

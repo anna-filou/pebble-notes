@@ -7,6 +7,8 @@
 //   2. Shows the settings page (built by Clay): all notes in one text box,
 //      and how the list on the watch looks.
 //   3. Keeps the phone's notes and the watch's notes in step.
+//   4. Puts reminders on the timeline when the watch asks (dictated text with
+//      a time in it; the watch finds the time and asks first).
 //
 // How the phone and the watch stay in step
 // ----------------------------------------
@@ -50,7 +52,9 @@ var CMD = {
   END: 5,      // watch -> phone: that was all
   PUT: 6,      // phone -> watch: add this note, or replace it
   REMOVE: 7,   // phone -> watch: delete this note
-  DONE: 8      // phone -> watch: no more changes; we are in step
+  DONE: 8,     // phone -> watch: no more changes; we are in step
+  REMIND: 9,   // watch -> phone: make this reminder
+  REMINDED: 10 // phone -> watch: done (COUNT 1) or failed (COUNT 0)
 };
 
 var STORAGE_KEY = 'notes-plus-plus-state';
@@ -69,14 +73,23 @@ var STORAGE_KEY = 'notes-plus-plus-state';
 // state.installId  which copy of the watch app that was (see main.c)
 // state.shown      the notes shown in the settings box when it was last
 //                  opened, in order: [{ id, text }]
-// state.settings   how the watch's list looks: { previewLines, showDate }
+// state.settings   { previewLines, showDate }: how the watch's list looks
+//                  { reminders, remindDefault }: when dictation looks for
+//                  reminders (0 never, 1 Quick Launch, 2 Quick Launch and
+//                  the app), and the time for a day without one ("10:00")
 
 function loadState() {
   try {
     var state = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (state && state.notes) {
       state.deleted = state.deleted || {};
-      state.settings = state.settings || defaultSettings();
+      var defaults = defaultSettings();
+      state.settings = state.settings || {};
+      Object.keys(defaults).forEach(function(key) {
+        if (state.settings[key] === undefined) {
+          state.settings[key] = defaults[key];
+        }
+      });
       state.shown = (state.shown || []).filter(function(note) {
         return note && typeof note === 'object';
       });
@@ -95,7 +108,7 @@ function loadState() {
 }
 
 function defaultSettings() {
-  return { previewLines: 2, showDate: false };
+  return { previewLines: 2, showDate: false, reminders: 2, remindDefault: '10:00' };
 }
 
 function saveState(state) {
@@ -166,6 +179,15 @@ function sendAll(messages, done) {
   sendNext();
 }
 
+// "10:00" -> 600. Anything else -> 600 too.
+function minutesOf(text) {
+  var match = /^(\d{1,2}):(\d{2})/.exec(text || '');
+  if (!match || +match[1] > 23 || +match[2] > 59) {
+    return 10 * 60;
+  }
+  return +match[1] * 60 + +match[2];
+}
+
 // Asks the watch for its notes, and gives it the settings. Works only while
 // the watch app is open; it says hello again every time the app opens.
 function sayHello() {
@@ -173,7 +195,9 @@ function sayHello() {
   Pebble.sendAppMessage({
     CMD: CMD.HELLO,
     PREVIEW_LINES: settings.previewLines,
-    SHOW_DATE: settings.showDate ? 1 : 0
+    SHOW_DATE: settings.showDate ? 1 : 0,
+    REMINDERS: settings.reminders,
+    REMIND_DEFAULT: minutesOf(settings.remindDefault)
   }, function() {}, function() {
     console.log('The watch app is not open; it will sync when it opens');
   });
@@ -226,8 +250,44 @@ Pebble.addEventListener('appmessage', function(e) {
     var snapshot = incoming;
     incoming = null;
     receiveSnapshot(snapshot);  // only ever merge a complete list
+  } else if (p.CMD === CMD.REMIND) {
+    var made = insertReminder(p.NOTE_ID, p.REMIND_AT, p.NOTE_TEXT || 'Reminder');
+    Pebble.sendAppMessage({ CMD: CMD.REMINDED, NOTE_ID: p.NOTE_ID, COUNT: made ? 1 : 0 });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Reminders
+// ---------------------------------------------------------------------------
+
+// Puts a pin on the timeline at the time, with a reminder (one buzz) at the
+// same time. at is the watch's local time, "2026-12-15 20:00". Returns true
+// if the phone took it.
+function insertReminder(id, at, title) {
+  var match = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(at || '');
+  if (!match || typeof Pebble.insertTimelinePin !== 'function') {
+    console.log('Cannot make the reminder: ' + (match ? 'no timeline pins here' : at));
+    return false;
+  }
+  var time = new Date(+match[1], +match[2] - 1, +match[3], +match[4], +match[5]).toISOString();
+  var icon = 'system://images/NOTIFICATION_REMINDER';
+  try {
+    Pebble.insertTimelinePin({
+      id: 'reminder-' + id,
+      time: time,
+      layout: { type: 'genericPin', title: title, tinyIcon: icon },
+      reminders: [{
+        time: time,
+        layout: { type: 'genericReminder', title: title, tinyIcon: icon }
+      }]
+    });
+  } catch (error) {
+    console.log('Cannot make the reminder: ' + error);
+    return false;
+  }
+  console.log('Reminder at ' + time + ': ' + title);
+  return true;
+}
 
 // ---------------------------------------------------------------------------
 // The settings page
@@ -244,6 +304,8 @@ Pebble.addEventListener('showConfiguration', function() {
   clay.setSettings('NOTES', noteRules.boxText(notes));
   clay.setSettings('PREVIEW_LINES', String(state.settings.previewLines));
   clay.setSettings('SHOW_DATE', state.settings.showDate);
+  clay.setSettings('REMINDERS', String(state.settings.reminders));
+  clay.setSettings('REMIND_DEFAULT', state.settings.remindDefault);
   Pebble.openURL(clay.generateUrl());
 });
 
@@ -268,6 +330,15 @@ Pebble.addEventListener('webviewclosed', function(e) {
   }
   if (settings.SHOW_DATE) {
     state.settings.showDate = !!settings.SHOW_DATE.value;
+  }
+  if (settings.REMINDERS) {
+    var reminders = parseInt(settings.REMINDERS.value, 10);
+    state.settings.reminders = reminders >= 0 && reminders <= 2 ? reminders : 2;
+  }
+  if (settings.REMIND_DEFAULT) {
+    var minutes = minutesOf(settings.REMIND_DEFAULT.value);
+    state.settings.remindDefault = ('0' + Math.floor(minutes / 60)).slice(-2) + ':' +
+                                   ('0' + minutes % 60).slice(-2);
   }
   // Compare with the notes as they were shown when the page opened, so only
   // what was changed in the box counts. (The watch may have changed other

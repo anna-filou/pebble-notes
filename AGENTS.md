@@ -5,6 +5,8 @@ and kept in step with the phone in both directions: on the phone (the app's
 settings page, built with Clay) they can be read, edited, deleted, written
 and downloaded. The watch side is written in C; the phone side is PebbleKit
 JS. It is based on Notes+ by Derek Pomery (see README.md, Credits).
+Since 2.0, dictated text with a time in it can become a timeline reminder
+instead of a note.
 
 ## Read first
 
@@ -12,6 +14,7 @@ JS. It is based on Notes+ by Derek Pomery (see README.md, Credits).
   code should be written, and how to work with them. Follow it.
 - The comments at the top of `src/c/main.c` and `src/pkjs/index.js`, which
   describe the sync between watch and phone.
+- `notes/ideas.md` - ideas the owner has parked for later versions.
 
 ## Supported Platforms
 
@@ -75,6 +78,8 @@ The `--vnc` flag enables a VNC-based display backend that doesn't require X11.
 src/c/main.c             - The watch app
 src/c/keyboard.c         - Touch keypad (touch watches only): drawing, touches, buttons
 src/c/t9.c               - The keypad's multi-tap rules (no Pebble APIs)
+src/c/when.c             - Finds a reminder time in dictated text (no Pebble APIs)
+src/c/reminder_screen.c  - The screen that offers a reminder (stock action bar)
 src/pkjs/index.js        - Phone side: stores the notes, syncs with the watch, settings page
 src/pkjs/notes.js        - The rules: settings box text, edit detection, merging (no Pebble APIs)
 src/pkjs/config.js       - The settings page, described for Clay
@@ -82,10 +87,11 @@ src/pkjs/textarea.js     - Multi-line text box (a Clay custom component, same as
 src/pkjs/page-script.js  - Clay custom function: button colours, Download button
 test/notes-test.js       - Tests for notes.js: node test/notes-test.js
 test/t9-test.c           - Tests for t9.c: gcc -I src/c -o /tmp/t9-test test/t9-test.c src/c/t9.c && /tmp/t9-test
-resources/images/        - Launcher icon (25x25)
+test/when-test.c         - Tests for when.c: gcc -I src/c -o /tmp/when-test test/when-test.c src/c/when.c && /tmp/when-test
+resources/images/        - Launcher icon (25x25); action bar icons on a 17x16 canvas: Pebble's tick, and a note drawn to match
 design/icons/candidates/ - Launcher icon candidates and the scripts that draw them
 screenshots/             - README screenshots (emery, clock set to 10:30)
-notes/                   - The owner's preferences
+notes/                   - The owner's preferences and parked ideas
 ```
 
 ## Configuration
@@ -108,7 +114,8 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
    the emulator, white on the owner's watch; the SDK only colours its left
    column and crumbs.
 3. **Quick Launch**: when `launch_reason()` is `APP_LAUNCH_QUICK_LAUNCH`, the
-   app starts dictating a new note, then stays open on the list.
+   app starts dictating a new note (or a reminder, see 8), then stays open
+   on the list.
 4. **Storage**: each note in a slot of four `persist` keys (id = date, last
    change, rank = place in the list, then text; `KEY_FORMAT` 2 since 1.4,
    older notes are converted on load with rank = id), plus a list of recent
@@ -131,6 +138,16 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
    cancelled, `keyboard.c` opens a 3 x 4 multi-tap keypad (raw
    `TouchService`, touch bridge disabled for its window, subscribed only while
    it shows). SELECT saves, BACK discards (twice if text was typed).
+8. **Reminders** (2.0): new text from dictation or the keypad goes through
+   `when_find` (rules at the top of `when.c` and in the README) if the
+   `REMINDERS` setting allows (0 never, 1 Quick Launch only, 2 everywhere).
+   A match opens `reminder_screen.c`: SELECT sends `CMD_REMIND` (9) with
+   `REMIND_AT` as local "YYYY-MM-DD HH:MM"; the phone calls
+   `Pebble.insertTimelinePin` (a local pin with one reminder at the same
+   time) and answers `CMD_REMINDED` (10, `COUNT` 1 or 0). No connection, a
+   failure or no answer within 8 s saves the text as a note. The reminder
+   shares the outbox with the sync, so it is sent only while the sync is not
+   sending. Reminders are not stored on the watch or phone.
 
 ## Emulator notes (headless cloud sessions)
 
@@ -153,6 +170,12 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
 - The emulator's phone can't open the settings page while the watch app is
   closed, so "edit on the phone while the watch app is closed" can only be
   tested on a real phone.
+- The emulator's phone supports `Pebble.insertTimelinePin`: the pin shows
+  on the emulator's timeline (DOWN from the watchface).
+- `pebble emu-bt-connection --connected no` does not cut the emulator's
+  phone off from the app, so "no phone" can't be tested that way. A
+  temporary build whose phone side doesn't answer `CMD_REMIND` tests the
+  timeout instead. Killing pypkjs also stops buttons and screenshots.
 - The emulator clock is not the phone's clock. After `pebble emu-set-time`,
   sync results ("later change wins") are meaningless; reset the emulator
   (`pebble wipe`) before testing sync again.
