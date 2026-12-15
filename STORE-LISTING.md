@@ -30,19 +30,19 @@ Features:
 - Quick Launch: start dictating with a long press
 - Choose what Quick Launch does next: show the list, open the new note, or go back to the watchface
 - Say a time and Notes++ offers to set a timeline reminder
-- Add to a note by dictating another line
+- Add to a note (append) by dictating
 - Move a note to the top of the list to keep it top of mind
-- Type on the watch keypad instead: press Back from dictation (Pebble Time 2, Pebble Round 2)
-- Write and edit notes on your phone, in Notes++ settings in the Pebble app. Notes are plain text
+- Type on the watch keypad instead: press Back from dictation (Pebble Time 2, Pebble Round 2 — requires touch screen)
+- Write and edit notes on your phone, in the settings in the Pebble app. Notes are plain text
 - Notes sync both ways when Notes++ is open on the watch and your phone is connected
-- The watch can hold up to 100 notes, but they all stay on the phone
+- The watch can hold up to 100 notes, but the rest are still accessible on the phone
 - Choose 1 to 3 preview lines in the list, with or without dates
-- The time always at the top
-- Every Pebble with a microphone: Pebble Time, Pebble Time Round, Pebble 2, Pebble 2 Duo, Pebble Time 2 and Pebble Round 2
+- The time is always shown large at the top
+- Supports every Pebble with a microphone: Pebble Time, Pebble Time Round, Pebble 2, Pebble 2 Duo, Pebble Time 2 and Pebble Round 2
 
-Setting a reminder by voice requires a connected phone and works in English.
+Note: Setting a reminder by voice requires a connected phone and works in English.
 
-Based on Notes+ by Derek Pomery, which was inspired by Simple Notes by Christian Ciabattari.
+Credits: Based on Notes+ by Derek Pomery, which was inspired by Simple Notes by Christian Ciabattari.
 ```
 
 ## Category
