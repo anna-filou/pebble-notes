@@ -95,6 +95,7 @@ resources/images/        - Launcher icon (25x25); action bar icons on a 17x16 ca
 design/icons/candidates/ - Launcher icon candidates and the scripts that draw them
 screenshots/             - README screenshots (emery, clock set to 10:30)
 notes/                   - The owner's preferences and parked ideas
+STORE-CHECKLIST.md       - What the Pebble store needs; work through it before a submission
 ```
 
 ## Configuration
@@ -159,36 +160,93 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
    shares the outbox with the sync, so it is sent only while the sync is not
    sending. Reminders are not stored on the watch or phone.
 
-## Emulator notes (headless cloud sessions)
+## Emulator notes for this app
+
+See also "The emulator in a headless cloud session" below.
+
+- The keypad can't be tapped in the emulator. Its rules are tested by
+  test/t9-test.c; the layout was checked with temporary code that types text
+  when the keypad opens.
+- The emulator's phone can't open the settings page while the watch app is
+  closed, so "edit on the phone while the watch app is closed" can only be
+  tested on a real phone.
+- The emulator clock is not the phone's clock. After `pebble emu-set-time`,
+  sync results ("later change wins") are meaningless; reset the emulator
+  (`pebble wipe`) before testing sync again.
+
+## Lessons from all PET Projects apps
+
+This section is the same in every PET Projects Pebble repo (3 Tasks, Dial
+Timer, Notes++). When you learn something that applies to every app, add it
+here and copy the section to the other repos.
+
+### Releasing
+
+- Give every build you send to the owner a new `version` in package.json
+  (and package-lock.json). The Pebble app keeps an installed app whose
+  version hasn't changed, so the owner goes on testing the old build.
+
+### Permissions (Pebble app on the phone)
+
+- SDK 4.44 builds every app with `manifestVersion` 2, so the Pebble app
+  checks permissions. Declare each one the app uses in `usesPermissions` in
+  the `pebble` block of package.json, with a `reason` (a short sentence
+  about what the app does with it). Then the Pebble app asks when the app is
+  installed. An undeclared permission is only asked about when the app
+  first uses it, and that first use fails, often silently: Notes++ lost its
+  first timeline pin this way while the watch said "Reminder set".
+- Check the built app with `unzip -p build/*.pbw appinfo.json`.
+- The rules are in the SDK docs' plugins guide:
+  https://developer.repebble.com/guides/plugins/preview.md, "Permissions".
+  `Pebble.permissions.query(name)` (a Promise of "granted", "denied" or
+  "prompt") tells the phone side where it stands.
+- The Pebble app's source is public: github.com/coredevices/mobileapp
+  (permissions in `libpebble3/.../permissions/`).
+
+### Timeline
+
+- There is no timeline web API any more. The phone side adds pins with
+  `Pebble.insertTimelinePin(pin)` (local pins; needs the `Timeline`
+  permission) and removes them with `Pebble.deleteTimelinePin(id)`.
+  https://developer.repebble.com/guides/pebble-timeline/timeline-local-pins.md
+
+### Official icons and animations
+
+- Action bar icons: the "App Assets" page (see notes/preferences.md).
+- System animations (the smiling star on "Done", sent, deleted, alarm...):
+  the `pdc-sequence` example, github.com/pebble-examples/pdc-sequence (MIT).
+  Add a `.pdc` as a `raw` resource and play it with
+  `gdraw_command_sequence_*`. They are black on white.
+- The watch's own icons (bell, alarm clock, timeline icons) are SVGs in
+  github.com/coredevices/PebbleOS, `pebble/resources/normal/base/images/`
+  (Apache 2.0). The 25x25 ones are drawn on a pixel grid: rendered 1:1 in a
+  browser and made black on transparent, they become clean PNGs. Credit them
+  in the README.
+
+### The emulator in a headless cloud session
 
 - If `pebble install` ends with `[Errno 111] Connection refused`, pypkjs
-  could not listen on IPv6. The fix used in this container was to change
-  `pywsgi.WSGIServer(("", self.port)` to `("127.0.0.1", self.port)` in the
-  installed `pypkjs/runner/websocket.py`. It is a tooling problem, not an app
-  problem.
-- Emulator touches arrive at (0, 0) whatever is tapped (VNC pointer and
-  monitor `mouse_*` alike), so the keypad's keys can't be tapped there. Its
-  rules are tested by test/t9-test.c; the layout was checked with temporary
-  code that types text when the keypad opens.
+  could not listen on IPv6. Change `pywsgi.WSGIServer(("", self.port)` to
+  `("127.0.0.1", self.port)` in the installed `pypkjs/runner/websocket.py`.
+  A tooling problem, not an app problem.
+- If an install fails with "Failed to find an available port", an old
+  `qemu-pebble` is still running that `pebble kill` didn't stop: stop it by
+  its process id.
+- Touches arrive at (0, 0) whatever is tapped, so touch layouts can't be
+  tapped in the emulator.
 - Fake dictation: run `pebble transcribe --emulator emery --vnc "some text"`
   in the background, then start dictation in the app. Stop any earlier
   `pebble transcribe` first, or the next dictation hangs.
 - The settings page can be driven with Playwright: set `BROWSER` to a script
-  that receives the page's URL. The emulator wraps Clay pages in an iframe;
-  the page itself is the URL's `#` part, with `$$RETURN_TO$$` replaced by the
-  `return_to` parameter.
-- The emulator's phone can't open the settings page while the watch app is
-  closed, so "edit on the phone while the watch app is closed" can only be
-  tested on a real phone.
-- The emulator's phone supports `Pebble.insertTimelinePin`: the pin shows
-  on the emulator's timeline (DOWN from the watchface).
-- `pebble emu-bt-connection --connected no` does not cut the emulator's
-  phone off from the app, so "no phone" can't be tested that way. A
-  temporary build whose phone side doesn't answer `CMD_REMIND` tests the
-  timeout instead. Killing pypkjs also stops buttons and screenshots.
-- The emulator clock is not the phone's clock. After `pebble emu-set-time`,
-  sync results ("later change wins") are meaningless; reset the emulator
-  (`pebble wipe`) before testing sync again.
+  that receives the page's URL, then run `pebble emu-app-config`. The
+  emulator wraps Clay pages in an iframe; the page itself is the URL's `#`
+  part, with `$$RETURN_TO$$` replaced by the `return_to` parameter.
+- The emulator's phone (pypkjs) makes timeline pins (DOWN from the watchface
+  shows them) but has no permissions: everything is allowed.
+- `pebble emu-bt-connection --connected no` does not cut the app off from
+  the emulator's phone. Killing pypkjs stops buttons and screenshots too.
+  To test "no answer from the phone", use a temporary build whose phone
+  side doesn't answer.
 
 ## SDK Documentation
 
@@ -258,3 +316,7 @@ pebble emu-button click up --repeat 3 --interval 100
 ## AI Code Review Guidelines
 
 - Once you think you've fulfilled the user's request, ask yourself if you see any issues with the current screenshot, and if there are any differences between the screenshot and the reference image or the user's description. If so, fix them.
+
+## Store submission
+
+Before submitting to the Pebble store or releasing an update, work through `STORE-CHECKLIST.md` and tick what is done.

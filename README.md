@@ -145,6 +145,11 @@ gcc -I src/c -o /tmp/when-test test/when-test.c src/c/when.c && /tmp/when-test  
 Built for every Pebble with a microphone: Pebble Time, Pebble Time Round,
 Pebble 2, Pebble 2 Duo, Pebble Time 2 and Pebble Round 2.
 
+## Store submission
+
+Before submitting to the Pebble store or releasing an update, work through
+`STORE-CHECKLIST.md` and tick what is done.
+
 ## Project layout
 
 ```
@@ -165,6 +170,7 @@ resources/images/        launcher icon, action bar icons (tick, note), bell, con
 design/icons/candidates/ launcher icon candidates and the scripts that draw them
 screenshots/             screenshots (emulator, clock set to 10:30)
 notes/                   preferences and ideas for later
+STORE-CHECKLIST.md       what the Pebble store needs
 ```
 
 ## Credits
