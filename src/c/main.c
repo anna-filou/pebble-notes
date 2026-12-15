@@ -1,7 +1,7 @@
 // Notes++ - voice notes on the watch, kept in step with the phone.
 //
 // The main screen lists the notes, in their order, under a strip that shows the
-// time and the date. The "+" starts dictation. Opening a note shows it in
+// time and the date. "+ New" starts dictation. Opening a note shows it in
 // full; SELECT on it offers "Append (dictate)", "Push to top" and "Delete".
 // Notes are listed in their own order (rank), not by date: new notes and
 // pushed notes go to the top, and the phone can reorder them.
@@ -85,12 +85,19 @@
 #define STRIP_DIGIT_TOP 10
 #define TIME_DATE_GAP 6        // space between the time and the date's slash
 
-// The list. The "+" row is short; a note's row fits its preview (1 to 3
+// The list. The "+ New" row is short; a note's row fits its preview (1 to 3
 // lines of the 24-point bold font, as set on the phone) and, if chosen, the
 // date in the 18-point regular font.
-#define PLUS_ROW_HEIGHT PBL_IF_ROUND_ELSE(44, 40)
-#define PLUS_SIZE 15             // the "+": 15 pixels across, lines 3 thick
-#define PLUS_THICKNESS 3
+// The black band of the highlighted row is its height plus the 1-pixel
+// separator (40) on rectangular screens and its height (44) on round ones,
+// starting a pixel higher there. Even bands let "+ New" sit exactly in the
+// middle (measured on screenshots: 13 pixels above and below, 15 on round).
+#define PLUS_ROW_HEIGHT PBL_IF_ROUND_ELSE(44, 39)
+#define PLUS_BAND_EXTRA PBL_IF_ROUND_ELSE(2, 1)
+// In GOTHIC_24_BOLD, "+ New" is 14 pixels tall and starts 11 pixels below
+// the top of its text box (measured on screenshots).
+#define NEW_TEXT_HEIGHT 14
+#define NEW_TEXT_TOP 11
 #define PREVIEW_LINE_HEIGHT 24   // one line of the 24-point font
 #define ROW_TEXT_TOP (-2)        // the text box starts a little above the row
 #define ROW_BOTTOM_SPACE 10      // space under the last line
@@ -492,7 +499,7 @@ static const char *prv_store_note(uint32_t id, uint32_t changed, uint32_t rank,
   prv_insert_sorted(updated);
   Note *note = &s_notes[prv_find_note(id)];
   if (!prv_write_note(note)) {
-    return "Couldn't save fully.\nStorage may be full.";
+    return "Couldn’t save fully.\nStorage may be full.";
   }
   return NULL;
 }
@@ -733,7 +740,7 @@ static void prv_receive_put(uint32_t id, uint32_t changed, uint32_t rank,
   const char *error = prv_store_note(id, changed, rank, text);
   if (error) {
     APP_LOG(APP_LOG_LEVEL_WARNING, "Note from phone not stored: %s", error);
-    prv_show_message("Some notes from\nyour phone don't\nfit on the watch.");
+    prv_show_message("Some notes from\nyour phone don’t\nfit on the watch.");
     return;
   }
   prv_notes_changed();
@@ -922,7 +929,6 @@ static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
     layer_mark_dirty(s_note_strip);
   }
   keyboard_minute_tick();
-  reminder_screen_minute_tick();
 }
 
 // ---------------------------------------------------------------------------
@@ -932,33 +938,49 @@ static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
 static Window *s_message_window;
 static TextLayer *s_message_layer;
 static AppTimer *s_message_timer;
-static char s_message_text[64];
+static char s_message_text[80];
 
-// A success ("Reminder set") also plays Pebble's confirmation animation, a
-// tick drawn in black on white (confirm_sequence.pdc, from Pebble's
-// pdc-sequence example). Problems stay white text on black.
-#define ANIMATION_FRAME_MS 33
-static bool s_message_success;
-static GDrawCommandSequence *s_message_sequence;
-static Layer *s_message_animation;
-static AppTimer *s_message_frame_timer;
-static int s_message_frame;
+// Three kinds of message:
+// - success ("Reminder set"): like the watch's own confirmations, a green
+//   screen (lighter than the system's, for contrast) and Pebble's
+//   confirmation animation, a smiling star (confirm_sequence.pdc, from
+//   Pebble's pdc-sequence example; the same file as in PebbleOS);
+// - saved as a note (the reminder couldn't be set): the same layout on grey,
+//   with a note and a tick;
+// - other problems: white text on black.
+// As on the watch's own dialogs, the picture flies in from the left while
+// the window slides in, and the screen closes when the animation ends
+// (about 1.5 s); other messages stay MESSAGE_MS.
+typedef enum { MESSAGE_PLAIN, MESSAGE_SUCCESS, MESSAGE_AS_NOTE } MessageKind;
+#define MESSAGE_MS 2500
+#define FLY_IN_MS 300  // the watch's own dialogs: kino_reel_transform_set_transform_duration
+#define PICTURE_SIZE 80
+static MessageKind s_message_kind;
+static GDrawCommandSequence *s_message_sequence;  // the star (success)
+static GBitmap *s_message_icon;                   // the note (saved as a note)
+static Layer *s_message_picture;
+static Animation *s_message_player;  // plays the star and the fly-in in their own time
+static uint32_t s_message_elapsed;   // ms since the picture started
+static GPoint s_message_origin;      // where the picture's 80 x 80 box ends up
 
-static void prv_message_next_frame(void *data) {
-  s_message_frame_timer = NULL;
-  const int frames = gdraw_command_sequence_get_num_frames(s_message_sequence);
-  if (s_message_frame < frames - 1) {
-    s_message_frame++;
-    layer_mark_dirty(s_message_animation);
-    s_message_frame_timer = app_timer_register(ANIMATION_FRAME_MS, prv_message_next_frame, NULL);
+static void prv_message_picture_update(Layer *layer, GContext *ctx) {
+  // The fly-in: from just off the left edge to its place, easing out.
+  GPoint origin = s_message_origin;
+  if (s_message_elapsed < FLY_IN_MS) {
+    const int32_t left = 1000 - (int32_t)s_message_elapsed * 1000 / FLY_IN_MS;  // 1000 .. 0
+    const int32_t distance = origin.x + PICTURE_SIZE;
+    origin.x -= distance * left * left / 1000000;
   }
-}
-
-static void prv_message_animation_update(Layer *layer, GContext *ctx) {
-  GDrawCommandFrame *frame =
-      gdraw_command_sequence_get_frame_by_index(s_message_sequence, s_message_frame);
-  if (frame) {
-    gdraw_command_frame_draw(ctx, s_message_sequence, frame, GPointZero);
+  if (s_message_sequence) {
+    GDrawCommandFrame *frame =
+        gdraw_command_sequence_get_frame_by_elapsed(s_message_sequence, s_message_elapsed);
+    if (frame) {
+      gdraw_command_frame_draw(ctx, s_message_sequence, frame, origin);
+    }
+  } else if (s_message_icon) {
+    graphics_context_set_compositing_mode(ctx, GCompOpSet);
+    graphics_draw_bitmap_in_rect(ctx, s_message_icon,
+                                 GRect(origin.x, origin.y, PICTURE_SIZE, PICTURE_SIZE));
   }
 }
 
@@ -969,31 +991,86 @@ static void prv_message_timeout(void *data) {
   }
 }
 
+static uint32_t prv_message_picture_duration(void) {
+  return s_message_sequence ? gdraw_command_sequence_get_total_duration(s_message_sequence)
+                            : FLY_IN_MS;
+}
+
+// The animation's progress, from the system's Animation timing.
+static void prv_message_player_update(Animation *animation, const AnimationProgress progress) {
+  const uint32_t total = prv_message_picture_duration();
+  s_message_elapsed = (uint32_t)((uint64_t)progress * (total - 1) / ANIMATION_NORMALIZED_MAX);
+  layer_mark_dirty(s_message_picture);
+}
+
+static const AnimationImplementation s_message_player_implementation = {
+  .update = prv_message_player_update,
+};
+
+// The star has played: close, as the watch's own confirmations do.
+// (Animations destroy themselves once stopped.)
+static void prv_message_player_stopped(Animation *animation, bool finished, void *context) {
+  s_message_player = NULL;
+  if (finished && s_message_kind == MESSAGE_SUCCESS) {
+    prv_message_timeout(NULL);
+  }
+}
+
 static void prv_message_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   const GRect bounds = layer_get_bounds(root);
-  int text_top = bounds.size.h / 2 - 45;
-  if (s_message_success) {
-    s_message_sequence = gdraw_command_sequence_create_with_resource(RESOURCE_ID_CONFIRM_SEQUENCE);
-    const GSize size = gdraw_command_sequence_get_bounds_size(s_message_sequence);
-    // The tick and one line of text, centred together.
-    const int top = (bounds.size.h - size.h - 34) / 2;
-    s_message_animation = layer_create(
-        GRect((bounds.size.w - size.w) / 2, top, size.w, size.h));
-    layer_set_update_proc(s_message_animation, prv_message_animation_update);
-    layer_add_child(root, s_message_animation);
-    s_message_frame = 0;
-    s_message_frame_timer = app_timer_register(ANIMATION_FRAME_MS, prv_message_next_frame, NULL);
-    text_top = top + size.h;
-  }
+  const bool picture = s_message_kind != MESSAGE_PLAIN;
+  // As on the watch's own dialogs: GOTHIC_28 on the large screens (emery,
+  // gabbro), GOTHIC_24_BOLD on the others.
+  const bool large = bounds.size.h >= 200;
+  const char *font = large && picture ? FONT_KEY_GOTHIC_28 : FONT_KEY_GOTHIC_24_BOLD;
+
   s_message_layer = text_layer_create(
-      GRect(TEXT_LEFT, text_top, bounds.size.w - 2 * TEXT_LEFT, 100));
+      GRect(TEXT_LEFT, 0, bounds.size.w - 2 * TEXT_LEFT, bounds.size.h));
   text_layer_set_text(s_message_layer, s_message_text);
-  text_layer_set_font(s_message_layer, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
+  text_layer_set_font(s_message_layer, fonts_get_system_font(font));
   text_layer_set_text_alignment(s_message_layer, GTextAlignmentCenter);
   text_layer_set_background_color(s_message_layer, GColorClear);
-  text_layer_set_text_color(s_message_layer, s_message_success ? GColorBlack : GColorWhite);
+  text_layer_set_text_color(s_message_layer, picture ? GColorBlack : GColorWhite);
+  const int text_height = text_layer_get_content_size(s_message_layer).h + 6;
+
+  int text_top = (bounds.size.h - text_height) / 2;
+  if (picture) {
+    // The watch's own dialogs put the picture 42 px from the top on large
+    // screens; on the others, picture and text are centred together.
+    const int gap = large ? 12 : 0;
+    const int top = large ? PBL_IF_ROUND_ELSE(48, 42)
+                          : (bounds.size.h - PICTURE_SIZE - gap - text_height) / 2;
+    s_message_origin = GPoint((bounds.size.w - PICTURE_SIZE) / 2, top);
+    if (s_message_kind == MESSAGE_SUCCESS) {
+      s_message_sequence =
+          gdraw_command_sequence_create_with_resource(RESOURCE_ID_CONFIRM_SEQUENCE);
+    } else {
+      s_message_icon = gbitmap_create_with_resource(RESOURCE_ID_SAVED_AS_NOTE);
+    }
+    // The star's sparkles fly up to 15 px above and 26 px right of its
+    // 80 x 80 box, and the fly-in starts off screen, so the layer covers the
+    // whole window.
+    s_message_picture = layer_create(bounds);
+    layer_set_update_proc(s_message_picture, prv_message_picture_update);
+    layer_add_child(root, s_message_picture);
+    s_message_elapsed = 0;
+    s_message_player = animation_create();
+    animation_set_duration(s_message_player, prv_message_picture_duration());
+    animation_set_curve(s_message_player, AnimationCurveLinear);
+    animation_set_implementation(s_message_player, &s_message_player_implementation);
+    animation_set_handlers(s_message_player, (AnimationHandlers) {
+      .stopped = prv_message_player_stopped,
+    }, NULL);
+    animation_schedule(s_message_player);
+    text_top = top + PICTURE_SIZE + gap;
+  }
+  layer_set_frame(text_layer_get_layer(s_message_layer),
+                  GRect(TEXT_LEFT, text_top, bounds.size.w - 2 * TEXT_LEFT, text_height));
   layer_add_child(root, text_layer_get_layer(s_message_layer));
+  if (s_message_kind != MESSAGE_SUCCESS) {
+    s_message_timer = app_timer_register(MESSAGE_MS, prv_message_timeout, NULL);
+  }
 }
 
 static void prv_message_unload(Window *window) {
@@ -1001,47 +1078,55 @@ static void prv_message_unload(Window *window) {
     app_timer_cancel(s_message_timer);
     s_message_timer = NULL;
   }
-  if (s_message_frame_timer) {
-    app_timer_cancel(s_message_frame_timer);
-    s_message_frame_timer = NULL;
+  if (s_message_player) {
+    animation_unschedule(s_message_player);
+    s_message_player = NULL;
   }
-  if (s_message_animation) {
-    layer_destroy(s_message_animation);
-    s_message_animation = NULL;
+  if (s_message_picture) {
+    layer_destroy(s_message_picture);
+    s_message_picture = NULL;
   }
   if (s_message_sequence) {
     gdraw_command_sequence_destroy(s_message_sequence);
     s_message_sequence = NULL;
+  }
+  if (s_message_icon) {
+    gbitmap_destroy(s_message_icon);
+    s_message_icon = NULL;
   }
   text_layer_destroy(s_message_layer);
   window_destroy(window);
   s_message_window = NULL;
 }
 
-static void prv_open_message(const char *text, bool success) {
+static void prv_open_message(const char *text, MessageKind kind) {
   if (s_message_window) {
     window_stack_remove(s_message_window, false);
   }
-  s_message_success = success;
+  s_message_kind = kind;
   strncpy(s_message_text, text, sizeof(s_message_text) - 1);
   s_message_text[sizeof(s_message_text) - 1] = '\0';
   s_message_window = window_create();
-  window_set_background_color(s_message_window, success ? GColorWhite : GColorBlack);
+  // Green, as on the watch's own confirmations; grey for "saved as a note";
+  // white on black-and-white watches.
+  window_set_background_color(s_message_window,
+      kind == MESSAGE_SUCCESS ? PBL_IF_COLOR_ELSE(GColorScreaminGreen, GColorWhite)
+      : kind == MESSAGE_AS_NOTE ? PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite)
+      : GColorBlack);
   window_set_window_handlers(s_message_window, (WindowHandlers) {
     .load = prv_message_load,
     .unload = prv_message_unload,
   });
   window_stack_push(s_message_window, true);
   vibes_double_pulse();
-  s_message_timer = app_timer_register(2500, prv_message_timeout, NULL);
 }
 
 static void prv_show_message(const char *text) {
-  prv_open_message(text, false);
+  prv_open_message(text, MESSAGE_PLAIN);
 }
 
 static void prv_show_success(const char *text) {
-  prv_open_message(text, true);
+  prv_open_message(text, MESSAGE_SUCCESS);
 }
 
 // ---------------------------------------------------------------------------
@@ -1059,7 +1144,7 @@ static void prv_save_text(const char *text) {
   }
   prv_notes_changed();
   if (s_dictating_new) {
-    // Select the new note, just below the "+".
+    // Select the new note, just below "+ New".
     menu_layer_set_selected_index(s_menu, (MenuIndex) { .section = 0, .row = 1 },
                                   MenuRowAlignCenter, false);
   }
@@ -1133,6 +1218,56 @@ static bool prv_reminder_failed(void) {
   return true;
 }
 
+// "Creating reminder…": shown while the phone makes the pin, then covered
+// by "Reminder set" or "Couldn’t set reminder", which slide in over it; it
+// then goes without a second animation, so the list never shows in between.
+static Window *s_progress_window;
+static TextLayer *s_progress_layer;
+
+static void prv_progress_load(Window *window) {
+  Layer *root = window_get_root_layer(window);
+  const GRect bounds = layer_get_bounds(root);
+  const bool large = bounds.size.h >= 200;
+  s_progress_layer = text_layer_create(GRect(TEXT_LEFT, 0, bounds.size.w - 2 * TEXT_LEFT, 0));
+  text_layer_set_text(s_progress_layer, "Creating reminder\u2026");
+  text_layer_set_font(s_progress_layer,
+                      fonts_get_system_font(large ? FONT_KEY_GOTHIC_28 : FONT_KEY_GOTHIC_24_BOLD));
+  text_layer_set_text_alignment(s_progress_layer, GTextAlignmentCenter);
+  text_layer_set_background_color(s_progress_layer, GColorClear);
+  layer_set_frame(text_layer_get_layer(s_progress_layer),
+                  GRect(TEXT_LEFT, 0, bounds.size.w - 2 * TEXT_LEFT, bounds.size.h));
+  const int height = text_layer_get_content_size(s_progress_layer).h + 6;
+  layer_set_frame(text_layer_get_layer(s_progress_layer),
+                  GRect(TEXT_LEFT, (bounds.size.h - height) / 2, bounds.size.w - 2 * TEXT_LEFT,
+                        height));
+  layer_add_child(root, text_layer_get_layer(s_progress_layer));
+}
+
+static void prv_progress_unload(Window *window) {
+  text_layer_destroy(s_progress_layer);
+  window_destroy(window);
+  s_progress_window = NULL;
+}
+
+static void prv_progress_open(void) {
+  if (s_progress_window) {
+    return;
+  }
+  s_progress_window = window_create();
+  window_set_window_handlers(s_progress_window, (WindowHandlers) {
+    .load = prv_progress_load,
+    .unload = prv_progress_unload,
+  });
+  window_stack_push(s_progress_window, true);
+}
+
+// Call after opening the screen that replaces it.
+static void prv_progress_close(void) {
+  if (s_progress_window) {
+    window_stack_remove(s_progress_window, false);
+  }
+}
+
 static void prv_reminder_done(void) {
   s_remind_state = REMIND_IDLE;
   if (s_remind_timer) {
@@ -1150,8 +1285,9 @@ static void prv_reminder_as_note(const char *message) {
   s_dictating_new = true;
   prv_save_text(s_remind_text);
   if (message) {
-    prv_show_message(message);
+    prv_open_message(message, MESSAGE_AS_NOTE);
   }
+  prv_progress_close();
 }
 
 static void prv_reminder_answered(uint32_t id, int result) {
@@ -1161,10 +1297,11 @@ static void prv_reminder_answered(uint32_t id, int result) {
   if (result == REMINDED_OK) {
     prv_reminder_done();
     prv_show_success("Reminder set");
+    prv_progress_close();
   } else if (result == REMINDED_NOT_ALLOWED) {
-    prv_reminder_as_note("Allow timeline\nin the Pebble app.\nSaved as a note.");
+    prv_reminder_as_note("Allow timeline in the Pebble app.\nSaved as note.");
   } else {
-    prv_reminder_as_note("Couldn't set\nthe reminder:\nsaved as a note");
+    prv_reminder_as_note("Couldn’t set reminder.\nSaved as note.");
   }
 }
 
@@ -1174,7 +1311,7 @@ static void prv_reminder_timeout(void *data) {
     // The phone has it but didn't answer: it may still make the pin.
     APP_LOG(APP_LOG_LEVEL_WARNING, "The phone did not answer about the reminder");
   }
-  prv_reminder_as_note("No phone:\nsaved as a note");
+  prv_reminder_as_note("Couldn’t set reminder.\nSaved as note.");
 }
 
 static void prv_reminder_chosen(ReminderChoice choice) {
@@ -1184,13 +1321,14 @@ static void prv_reminder_chosen(ReminderChoice choice) {
     return;
   }
   if (!connection_service_peek_pebble_app_connection()) {
-    prv_reminder_as_note("No phone:\nsaved as a note");
+    prv_reminder_as_note("No phone.\nSaved as note.");
     return;
   }
   s_remind_id = (uint32_t)time(NULL);
   s_remind_state = REMIND_WAITING;
   s_remind_timer = app_timer_register(REMIND_WAIT_MS, prv_reminder_timeout, NULL);
   prv_send_reminder();
+  prv_progress_open();
 }
 
 // New text from dictation or the keypad: a reminder if it has a time in it
@@ -1210,7 +1348,7 @@ static void prv_new_text(const char *text) {
                   sizeof(s_remind_title))) {
       strncpy(s_remind_text, text, sizeof(s_remind_text) - 1);
       s_remind_text[sizeof(s_remind_text) - 1] = '\0';
-      reminder_screen_open(s_remind_at, s_remind_title, prv_strip_create, prv_reminder_chosen);
+      reminder_screen_open(s_remind_at, s_remind_title, prv_reminder_chosen);
       return;
     }
   }
@@ -1305,7 +1443,7 @@ static void prv_actions_closed(ActionMenu *menu, const ActionMenuItem *item,
     prv_start_dictation(false);
   } else if (action == ACTION_TOP) {
     if (!prv_push_to_top(s_note_id)) {
-      prv_show_message("Couldn't save.\nStorage may be full.");
+      prv_show_message("Couldn’t save.\nStorage may be full.");
       return;
     }
     // Back to the list, with the note selected at the top.
@@ -1432,7 +1570,7 @@ static void prv_open_note(uint32_t id) {
 // ---------------------------------------------------------------------------
 
 static uint16_t prv_menu_rows(MenuLayer *menu, uint16_t section, void *context) {
-  return s_count + 1;  // the "+" row, then the notes
+  return s_count + 1;  // the "+ New" row, then the notes
 }
 
 // The start of a note on one stream of text: line breaks become spaces.
@@ -1472,15 +1610,15 @@ static void prv_menu_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index
                               void *context) {
   const GRect bounds = layer_get_bounds(cell);
   if (index->row == 0) {
-    // A "+", centred: starts dictation for a new note. Drawn as two bars, in
-    // the row's text colour (white when the row is selected).
-    graphics_context_set_fill_color(
+    // "+ New": starts dictation for a new note. Same font and left edge as
+    // the notes (centred on round screens, as they are).
+    graphics_context_set_text_color(
         ctx, menu_cell_layer_is_highlighted(cell) ? GColorWhite : GColorBlack);
-    const int x = (bounds.size.w - PLUS_SIZE) / 2;
-    const int y = (bounds.size.h - PLUS_SIZE) / 2;
-    const int middle = (PLUS_SIZE - PLUS_THICKNESS) / 2;
-    graphics_fill_rect(ctx, GRect(x, y + middle, PLUS_SIZE, PLUS_THICKNESS), 0, GCornerNone);
-    graphics_fill_rect(ctx, GRect(x + middle, y, PLUS_THICKNESS, PLUS_SIZE), 0, GCornerNone);
+    graphics_draw_text(ctx, "+ New", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                       GRect(TEXT_LEFT, (bounds.size.h + PLUS_BAND_EXTRA - NEW_TEXT_HEIGHT) / 2 - NEW_TEXT_TOP,
+                             bounds.size.w - 2 * TEXT_LEFT, 30),
+                       GTextOverflowModeTrailingEllipsis,
+                       PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft), NULL);
     return;
   }
   const Note *note = &s_notes[index->row - 1];

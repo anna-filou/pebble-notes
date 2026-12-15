@@ -17,18 +17,8 @@ module.exports = [
     // line from ending with one word on its own; the text looks the same.
     defaultValue:
       '<span style="display: block; text-wrap: pretty">' +
-      'All your notes, in the order the watch lists them, each under its date. ' +
-      'A line with three dashes (---) separates one note from the&nbsp;next.' +
-      '</span>'
-  },
-  {
-    type: 'text',
-    defaultValue:
-      '<span style="display: block; text-wrap: pretty">' +
-      'Edit, move or delete any note, or write a new one; the watch lists ' +
-      'them in the same order. Change a date line to change a note\'s date. ' +
-      'Your watch gets the changes the next time Notes++ is open on' +
-      '&nbsp;it.' +
+      'Notes sync between the watch app and the settings. ' +
+      '“---” separates the&nbsp;notes.' +
       '</span>'
   },
   {
@@ -86,7 +76,7 @@ module.exports = [
         type: 'text',
         defaultValue:
           '<span style="display: block; text-wrap: pretty">' +
-          'Dictate a time ("Take pills at 8pm", "Call mum tomorrow") and the ' +
+          'Dictate a time (“Take pills at 8pm”, “Call mum tomorrow”) and the ' +
           'watch offers to make it a timeline reminder instead of a&nbsp;note.' +
           '</span>'
       },

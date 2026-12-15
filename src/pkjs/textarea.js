@@ -25,9 +25,11 @@ module.exports = {
     '</div>',
 
   // Same values as Clay's input stylesheet (grey #333 field, white text,
-  // 0.25rem corners, its spacing), plus what a multi-line box needs.
+  // 0.25rem corners, its spacing), plus what a multi-line box needs. The
+  // first rule is stronger than Clay's own, so the box spans the section
+  // whatever order the page's styles end up in (see page-script.js).
   style:
-    '.section .component-textarea { padding: 0; }' +
+    '.section > .component.component-textarea { padding: 0; }' +
     '.component-textarea label { display: block; }' +
     '.component-textarea .label { padding-bottom: 0.7rem; }' +
     '.component-textarea .input {' +

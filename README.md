@@ -24,12 +24,15 @@ becomes a timeline reminder instead.
 ## Reminders
 
 If a new note has a time in it, such as "Take pills at 8pm", the watch
-offers to make it a reminder instead. Under a bell, it shows when, and the
-text without the time words ("Take pills"):
+offers to make it a reminder instead. Under a bell, it asks "Create
+reminder?" and shows when, and the text without the time words ("Take
+pills"):
 
 - SELECT sets the reminder: a pin on the timeline at that time, and one buzz
-  when it comes. Pebble's smiling star confirms it. How it buzzes is up to the watch's notification settings,
-  as for every timeline reminder.
+  when it comes. Once the phone has made the pin, Pebble's smiling star
+  confirms it, on green. If it can't, the text is saved as a note. How it
+  buzzes is up to the watch's notification settings, as for every timeline
+  reminder.
 - DOWN saves the text as a note instead.
 - BACK discards it.
 
@@ -162,7 +165,7 @@ src/pkjs/index.js        phone side: stores the notes and syncs with the watch
 src/pkjs/notes.js        the rules: the settings box's text, edits, merging
 src/pkjs/config.js       the settings page
 src/pkjs/textarea.js     multi-line text box for the settings page
-src/pkjs/page-script.js  button colours and the Download button
+src/pkjs/page-script.js  button colours, full-width items, the Download button
 test/notes-test.js       tests for notes.js
 test/t9-test.c           tests for t9.c
 test/when-test.c         tests for when.c

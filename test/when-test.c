@@ -69,6 +69,7 @@ int main(void) {
   check("Take pills at 8", "2026-12-15 20:00|Take pills");
   check_at(21, 0, "Take pills at 8", "2026-12-16 08:00|Take pills");
   check("Take pills 8 o'clock", "2026-12-15 20:00|Take pills");
+  check("Take pills 8 o’clock", "2026-12-15 20:00|Take pills");
   check("Take pills at 08:00", "2026-12-16 08:00|Take pills");
   check("Take pills at 7am", "2026-12-16 07:00|Take pills");
   check("Take pills at 2 am", "2026-12-16 02:00|Take pills");

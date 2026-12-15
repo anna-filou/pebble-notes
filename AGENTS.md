@@ -84,14 +84,15 @@ src/pkjs/index.js        - Phone side: stores the notes, syncs with the watch, s
 src/pkjs/notes.js        - The rules: settings box text, edit detection, merging (no Pebble APIs)
 src/pkjs/config.js       - The settings page, described for Clay
 src/pkjs/textarea.js     - Multi-line text box (a Clay custom component, same as 3 Tasks)
-src/pkjs/page-script.js  - Clay custom function: button colours, Download button
+src/pkjs/page-script.js  - Clay custom function: button colours, full-width items, Download button
 test/notes-test.js       - Tests for notes.js: node test/notes-test.js
 test/t9-test.c           - Tests for t9.c: gcc -I src/c -o /tmp/t9-test test/t9-test.c src/c/t9.c && /tmp/t9-test
 test/when-test.c         - Tests for when.c: gcc -I src/c -o /tmp/when-test test/when-test.c src/c/when.c && /tmp/when-test
 resources/images/        - Launcher icon (25x25); action bar icons on a 17x16 canvas: Pebble's tick, and a note drawn to match;
                            reminder_icon.png: Pebble's 25x25 notification bell (PebbleOS Pebble_25x25_Generic_notification.svg,
                            rendered 1:1 and made black on transparent); confirm_sequence.pdc: Pebble's confirmation
-                           animation (pdc-sequence example, MIT), played on "Reminder set"
+                           animation (pdc-sequence example, MIT), played on "Reminder set" (green);
+                           saved_as_note.png: 80x80 note with a tick, drawn for "Saved as note"
 design/icons/candidates/ - Launcher icon candidates and the scripts that draw them
 screenshots/             - README screenshots (emery, clock set to 10:30)
 notes/                   - The owner's preferences and parked ideas
@@ -106,8 +107,8 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
 ## Architecture
 
 1. **Main window**: a clock strip (time in bold, "/ TUE 15" in regular, black
-   on white) above a `MenuLayer`. Row 0 is a centred "+" that starts
-   dictation; the other rows show the start of each note (1 to 3 lines, and
+   on white) above a `MenuLayer`. Row 0 is "+ New" (left-aligned like the
+   notes, centred on round) that starts dictation; the other rows show the start of each note (1 to 3 lines, and
    optionally the date, as set on the phone).
 2. **Note window**: the clock strip above a `ScrollLayer` with the date and
    the note, and a black half circle on the right edge level with SELECT
@@ -145,12 +146,18 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
 8. **Reminders** (2.0): new text from dictation or the keypad goes through
    `when_find` (rules at the top of `when.c` and in the README) if the
    `REMINDERS` setting allows (0 never, 1 Quick Launch only, 2 everywhere).
-   A match opens `reminder_screen.c`: SELECT sends `CMD_REMIND` (9) with
-   `REMIND_AT` as local "YYYY-MM-DD HH:MM"; the phone calls
+   A match opens `reminder_screen.c` ("Create reminder?", when, title; no
+   clock strip, so the only time shown is the reminder's; larger type on
+   emery and gabbro, where the screen has room): SELECT sends `CMD_REMIND`
+   (9) with `REMIND_AT` as local "YYYY-MM-DD HH:MM"; the phone calls
    `Pebble.insertTimelinePin` (a local pin with one reminder at the same
    time) and answers `CMD_REMINDED` (10, `COUNT`: 0 failed, 1 made, 2 not
-   allowed). No connection, a failure, no permission or no answer within
-   8 s saves the text as a note. Pins need the `Timeline` permission,
+   allowed). "Creating reminder…" shows until the phone answers; then
+   "Reminder set" (green, Pebble's star) slides over it. No connection, a
+   failure, no permission or no answer within 8 s saves the text as a note
+   ("Couldn't set reminder. Saved as note.", grey, a note with a tick:
+   resources/images/saved_as_note.png, drawn in the style of Pebble's
+   80x80 icons). Pins need the `Timeline` permission,
    declared in `usesPermissions` in package.json so the Pebble app asks at
    install (the SDK builds with `manifestVersion` 2). Without it, the Pebble
    app drops pins silently, so the phone checks `Pebble.permissions.query`
@@ -215,13 +222,55 @@ here and copy the section to the other repos.
 - Action bar icons: the "App Assets" page (see notes/preferences.md).
 - System animations (the smiling star on "Done", sent, deleted, alarm...):
   the `pdc-sequence` example, github.com/pebble-examples/pdc-sequence (MIT).
-  Add a `.pdc` as a `raw` resource and play it with
-  `gdraw_command_sequence_*`. They are black on white.
+  They are the same files as the watch's own (PebbleOS
+  `pebble/resources/normal/snowy/images/animated_pdcs/`): vector frames, not
+  GIFs. Add a `.pdc` as a `raw` resource and play it with
+  `gdraw_command_sequence_*`. They are black lines with a white fill.
+- To look like the watch's own result screens ("Alarm Deleted", "Snooze
+  delay set"): show the animation on a coloured background (the system uses
+  green for confirmations; Notes++ uses the lighter `GColorScreaminGreen` for
+  contrast; white on black-and-white watches), with the text in
+  `FONT_KEY_GOTHIC_28` on emery and gabbro and `FONT_KEY_GOTHIC_24_BOLD`
+  elsewhere, and the 80x80 box 42 px from the top on emery. The sparkles fly
+  up to 15 px above and 26 px right of the 80x80 box, so draw the frames in a
+  layer larger than the box, or they are cut off. Time the frames with an
+  `Animation` (duration `gdraw_command_sequence_get_total_duration`, frame
+  from `gdraw_command_sequence_get_frame_by_elapsed`), not by counting
+  timer calls, which runs slow, nor with `time_ms`, which jumps in the
+  emulator. The system closes the screen when the animation ends (at least
+  1 s), so about 1.5 s for the star. The system's layout is in
+  PebbleOS `pebble/src/ui/dialogs/simple_dialog.c` and
+  `pebble/src/shell/system_theme_style.c`; its screens are in
+  `pebble/tests/unit/support/test_images/test_simple_dialog__*`.
 - The watch's own icons (bell, alarm clock, timeline icons) are SVGs in
   github.com/coredevices/PebbleOS, `pebble/resources/normal/base/images/`
   (Apache 2.0). The 25x25 ones are drawn on a pixel grid: rendered 1:1 in a
   browser and made black on transparent, they become clean PNGs. Credit them
   in the README.
+
+### Settings page (Clay)
+
+- Start every Clay settings page from `src/pkjs/page-style.js` in 3 Tasks or
+  Dial Timer (in Notes++ the same rules are part 1 and 3 of
+  `page-script.js`). Pass it to Clay as the custom function:
+  `new Clay(clayConfig, pageStyle)`. It is a template: copy it whole.
+- What it fixes: Clay pads every item in a section 0.75rem on each side, and
+  each component's own style removes that padding again (selects, toggles,
+  inputs, colours, sliders) with a rule of the same strength. In the Pebble
+  app on the phone, Clay's main stylesheet can end up after those rules, so
+  they lose and the items look nested twice, with tap highlights that stop
+  short of the section's edges (Carbon Weather has the same fault). The
+  template's rules are one class (or the form's id) stronger, so they win in
+  any order. It also gives primary buttons (Save) black text on a lighter
+  orange, for contrast.
+- A custom component (such as `textarea.js`) that should span its section
+  needs the same strength: `.section > .component.component-<name>
+  { padding: 0; }`.
+- Desktop browsers show the page correctly either way, so test the phone's
+  order: dump the page (see "The emulator in a headless cloud session"),
+  open it with Playwright, move the longest `<style>` to the end of `<head>`
+  and check that `getComputedStyle` gives each `.section > .component` the
+  padding it had before.
 
 ### The emulator in a headless cloud session
 
