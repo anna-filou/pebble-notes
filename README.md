@@ -165,7 +165,7 @@ src/pkjs/index.js        phone side: stores the notes and syncs with the watch
 src/pkjs/notes.js        the rules: the settings box's text, edits, merging
 src/pkjs/config.js       the settings page
 src/pkjs/textarea.js     multi-line text box for the settings page
-src/pkjs/page-script.js  button colours and the Download button
+src/pkjs/page-script.js  button colours, full-width items, the Download button
 test/notes-test.js       tests for notes.js
 test/t9-test.c           tests for t9.c
 test/when-test.c         tests for when.c
