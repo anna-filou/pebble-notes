@@ -29,8 +29,10 @@ reminder?" and shows when, and the text without the time words ("Take
 pills"):
 
 - SELECT sets the reminder: a pin on the timeline at that time, and one buzz
-  when it comes. Pebble's smiling star confirms it, on green. How it buzzes is up to the watch's notification settings,
-  as for every timeline reminder.
+  when it comes. Once the phone has made the pin, Pebble's smiling star
+  confirms it, on green. If it can't, the text is saved as a note. How it
+  buzzes is up to the watch's notification settings, as for every timeline
+  reminder.
 - DOWN saves the text as a note instead.
 - BACK discards it.
 

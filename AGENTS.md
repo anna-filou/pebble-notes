@@ -91,7 +91,8 @@ test/when-test.c         - Tests for when.c: gcc -I src/c -o /tmp/when-test test
 resources/images/        - Launcher icon (25x25); action bar icons on a 17x16 canvas: Pebble's tick, and a note drawn to match;
                            reminder_icon.png: Pebble's 25x25 notification bell (PebbleOS Pebble_25x25_Generic_notification.svg,
                            rendered 1:1 and made black on transparent); confirm_sequence.pdc: Pebble's confirmation
-                           animation (pdc-sequence example, MIT), played on "Reminder set" (green)
+                           animation (pdc-sequence example, MIT), played on "Reminder set" (green);
+                           saved_as_note.png: 80x80 note with a tick, drawn for "Saved as note"
 design/icons/candidates/ - Launcher icon candidates and the scripts that draw them
 screenshots/             - README screenshots (emery, clock set to 10:30)
 notes/                   - The owner's preferences and parked ideas
@@ -151,9 +152,12 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
    (9) with `REMIND_AT` as local "YYYY-MM-DD HH:MM"; the phone calls
    `Pebble.insertTimelinePin` (a local pin with one reminder at the same
    time) and answers `CMD_REMINDED` (10, `COUNT`: 0 failed, 1 made, 2 not
-   allowed). "Reminder set" shows at once on SELECT, as the watch's own
-   actions confirm; no connection, a failure, no permission or no answer
-   within 8 s then saves the text as a note, with a message. Pins need the `Timeline` permission,
+   allowed). "Creating reminder…" shows until the phone answers; then
+   "Reminder set" (green, Pebble's star) slides over it. No connection, a
+   failure, no permission or no answer within 8 s saves the text as a note
+   ("Couldn't set reminder. Saved as note.", grey, a note with a tick:
+   resources/images/saved_as_note.png, drawn in the style of Pebble's
+   80x80 icons). Pins need the `Timeline` permission,
    declared in `usesPermissions` in package.json so the Pebble app asks at
    install (the SDK builds with `manifestVersion` 2). Without it, the Pebble
    app drops pins silently, so the phone checks `Pebble.permissions.query`
