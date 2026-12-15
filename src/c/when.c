@@ -10,7 +10,9 @@
 //   - A day: "tomorrow", "the day after tomorrow", a weekday ("Friday",
 //     always 1 to 7 days ahead), a date ("December 20", "20th of December";
 //     next year once it has passed), "in 3 days". With a day, a bare hour is
-//     read as on a 24-hour clock ("tomorrow at 2" is 02:00, "at 12" noon).
+//     a daytime hour: 9, 10 and 11 in the morning, 12 to 8 from noon to
+//     20:00 ("tomorrow at 9" is 09:00, "tomorrow at 2" is 14:00). Written
+//     with a leading zero ("tomorrow at 02:00") it is a 24-hour time.
 //   - "In 20 minutes", "in 2 hours", "in an hour", "in half an hour".
 //   - "Tonight", "at night", "in the evening" and "in the afternoon" make a
 //     bare hour pm; "in the morning" makes it am. "Today" changes nothing.
@@ -590,6 +592,9 @@ bool when_find(const char *text, WhenTime now, int default_minutes,
       day = when_days(now.year, found.month, found.mday);
     }
     prv_apply_part(&found);
+    if (found.has_time && found.bare && found.hour <= 8) {
+      found.hour += 12;   // a daytime hour: 1 to 8 is 13:00 to 20:00
+    }
     const int minutes = found.has_time ? found.hour * 60 + found.minute : default_minutes;
     result = day * 24 * 60 + minutes;
     if (found.day_kind == DAY_DATE && result <= now_minutes) {

@@ -76,6 +76,9 @@ int main(void) {
   check("Take pills at 2 pm", "2026-12-16 14:00|Take pills");
   check("Call mum at 12", "2026-12-16 00:00|Call mum");
   check_at(9, 0, "Call mum at 12", "2026-12-15 12:00|Call mum");
+  // Without a day, a bare hour is its next time, morning or evening.
+  check_at(20, 0, "Call mum at 2", "2026-12-16 02:00|Call mum");
+  check_at(9, 0, "Call mum at 2", "2026-12-15 14:00|Call mum");
   check("Call mum at noon", "2026-12-16 12:00|Call mum");
   check("Call mum at midnight", "2026-12-16 00:00|Call mum");
   check_at(14, 38, "Call mum at 14:38", "2026-12-16 14:38|Call mum");
@@ -99,13 +102,23 @@ int main(void) {
 
   // Days
   check("Call mum tomorrow", "2026-12-16 10:00|Call mum");
-  check("Call mum tomorrow at 2", "2026-12-16 02:00|Call mum");
+  // With a day, a bare hour is daytime: 9-11 am, 12-8 pm.
+  check("Call mum tomorrow at 2", "2026-12-16 14:00|Call mum");
+  check("Call mum tomorrow at 8", "2026-12-16 20:00|Call mum");
+  check("Call mum tomorrow at 8:30", "2026-12-16 20:30|Call mum");
+  check("Call mum tomorrow at 11", "2026-12-16 11:00|Call mum");
+  check("Call mum tomorrow at 1", "2026-12-16 13:00|Call mum");
+  check("Call mum tomorrow at 02:00", "2026-12-16 02:00|Call mum");
+  check("Call mum tomorrow at 2am", "2026-12-16 02:00|Call mum");
+  check("Call mum tomorrow at 8 in the morning", "2026-12-16 08:00|Call mum");
+  check("Call mum tomorrow at 20", "2026-12-16 20:00|Call mum");
   check("Call mum tomorrow at 2pm", "2026-12-16 14:00|Call mum");
   check("Dentist tomorrow 9am", "2026-12-16 09:00|Dentist");
   check("Tomorrow at 9 call the dentist", "2026-12-16 09:00|Call the dentist");
   check("Call mum the day after tomorrow", "2026-12-17 10:00|Call mum");
   check("Dentist Friday 3pm", "2026-12-18 15:00|Dentist");
-  check("Dentist on Friday at 3", "2026-12-18 03:00|Dentist");
+  check("Dentist on Friday at 3", "2026-12-18 15:00|Dentist");
+  check("Dentist December 20 at 4", "2026-12-20 16:00|Dentist");
   check("Dentist next Friday", "2026-12-18 10:00|Dentist");
   check("Dentist on Tuesday", "2026-12-22 10:00|Dentist");   // today is Tuesday
   check("Pay rent by Monday", "2026-12-21 10:00|Pay rent");
