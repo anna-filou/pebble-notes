@@ -9,12 +9,12 @@ becomes a timeline reminder instead.
   <tr>
     <td align="center"><img src="screenshots/emery_1_list.png" alt="The list of notes" width="200"><br>The list</td>
     <td align="center"><img src="screenshots/emery_2_note.png" alt="A note" width="200"><br>A note</td>
-    <td align="center"><img src="screenshots/emery_3_actions.png" alt="Append, push to top or delete" width="200"><br>Its menu</td>
-    <td align="center"><img src="screenshots/emery_4_keypad.png" alt="The keypad" width="200"><br>The keypad</td>
+    <td align="center"><img src="screenshots/emery_6_actions.png" alt="Append, push to top or delete" width="200"><br>Its menu</td>
+    <td align="center"><img src="screenshots/emery_5_keypad.png" alt="The keypad" width="200"><br>The keypad</td>
   </tr>
   <tr>
-    <td align="center"><img src="screenshots/emery_5_reminder.png" alt="A reminder" width="200"><br>A reminder</td>
-    <td align="center"><img src="screenshots/emery_6_reminder_set.png" alt="Reminder set" width="200"><br>Reminder set</td>
+    <td align="center"><img src="screenshots/emery_3_reminder.png" alt="A reminder" width="200"><br>A reminder</td>
+    <td align="center"><img src="screenshots/emery_4_reminder_set.png" alt="Reminder set" width="200"><br>Reminder set</td>
     <td align="center"><img src="screenshots/emery_7_saved_as_note.png" alt="Couldn’t set the reminder, so it was saved as a note" width="200"><br>Saved as a note instead</td>
   </tr>
 </table>
@@ -210,5 +210,5 @@ STORE-CHECKLIST.md       what the Pebble store needs
   [pdc-sequence](https://github.com/pebble-examples/pdc-sequence) example
   (MIT).
 - Notes++ adds the clock strip, writing and editing notes on the phone with
-  sync in both directions, timeline reminders, a touch keypad, and a stock
-  Clay settings page.
+  sync in both directions, timeline reminders, room for more notes, a touch
+  keypad, push to top, and a stock Clay settings page.

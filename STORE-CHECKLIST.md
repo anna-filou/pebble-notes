@@ -4,27 +4,29 @@ Everything the Pebble store needs, so nothing is forgotten. Agents: work through
 
 Submit on the Developer Dashboard: https://developer.repebble.com/dashboard
 
+The text to paste (name, descriptions, category) is in STORE-LISTING.md.
+
 ## App
 
-- [ ] `package.json`: `displayName` (name on the watch), `author`, a new `version` (a version can never be reused), `targetPlatforms` (basalt, chalk, diorite, emery, flint, gabbro)
+- [x] `package.json`: `displayName` (name on the watch), `author`, a new `version` (a version can never be reused), `targetPlatforms` (basalt, chalk, diorite, emery, flint, gabbro)
 - [x] Launcher icon: 25×25 PNG, `resources/images/menu_icon.png`, `"menuIcon": true` in `package.json`. Must look right in the watch's app list, selected and not
-- [ ] Only the capabilities the app uses (location, internet domains, etc.)
+- [x] Only the capabilities the app uses (location, internet domains, etc.): `configurable` (the settings page) and the `Timeline` permission (reminders); nothing else
 - [ ] Release build: `pebble build`, tested on the watch
 
 ## Images
 
-- [ ] Small store icon, 80×80 (design/icons/store-icon-80.png). Required, shown beside the name in lists
-- [ ] Large store icon, 144×144 (design/icons/store-icon-144.png)
-- Store icon style, shared by all PET Projects apps: the app's icon as pixel art on a 23×23 grid, 2 px black outline, white fill, black 2 px strokes, at most one accent colour; scaled ×2 (80) and ×4 (144) in whole pixels, centred on one flat light colour from the Pebble palette (3 Tasks: Picton Blue, Dial Timer: Sunset Orange, Carbon Weather: Tiffany Blue)
-- [ ] Screenshots in `screenshots/`: exact screen size (144×168 on Pebble Time, Pebble 2 and Pebble 2 Duo; 180×180 on Pebble Time Round; 200×228 on Pebble Time 2; 260×260 on Pebble Round 2), no watch frame, up to 5 per platform, GIFs allowed, named `<platform>_<n>.png`. **The first one is the app's picture in store lists**, so make it the best
-- [ ] Banner, 720×320 (optional)
+- [x] Small store icon, 80×80 (design/icons/store-icon-80.png). Required, shown beside the name in lists
+- [x] Large store icon, 144×144 (design/icons/store-icon-144.png). Both drawn by design/icons/draw-store-icons.py
+- Store icon style, shared by all PET Projects apps: the app's icon as pixel art on a 23×23 grid, 2 px black outline, white fill, black 2 px strokes, at most one accent colour; scaled ×2 (80) and ×4 (144) in whole pixels, centred on one flat light colour from the Pebble palette (3 Tasks: Picton Blue, Dial Timer: Sunset Orange, Carbon Weather: Tiffany Blue, Notes++: Chrome Yellow)
+- [x] Screenshots in `screenshots/`: exact screen size (144×168 on Pebble Time, Pebble 2 and Pebble 2 Duo; 180×180 on Pebble Time Round; 200×228 on Pebble Time 2; 260×260 on Pebble Round 2), no watch frame, up to 5 per platform, GIFs allowed, named `<platform>_<n>.png`. **The first one is the app's picture in store lists**, so make it the best
+- [x] Banner, 720×320 (optional): design/banner-720x320.png, drawn by design/draw-banner.py (recipe in notes/preferences.md)
 
 ## Text
 
-- [ ] Short description: one line
-- [ ] Description: plain text (no formatting), a short overview of why the app is useful, then a `Features:` list with `- ` bullets
-- [ ] Credits: if the app is a fork, say what it started from and who made it
-- [ ] Category (watchapps): Daily, Tools & Utilities, Notifications, Remotes, Health & Fitness or Games
+- [x] Short description: one line
+- [x] Description: plain text (no formatting), a short overview of why the app is useful, then a `Features:` list with `- ` bullets
+- [x] Credits: if the app is a fork, say what it started from and who made it
+- [x] Category (watchapps): Daily, Tools & Utilities, Notifications, Remotes, Health & Fitness or Games
 - [x] Source code link: the GitHub repository
 
 ## Release
@@ -33,7 +35,7 @@ Submit on the Developer Dashboard: https://developer.repebble.com/dashboard
 
 ## After publishing
 
-- [ ] Store badge at the top of `README.md`, linking to the store page. Use the app's link from the store (`https://apps.repebble.com/<name>_<id>`) and the hex of the store icon's background (the store icon's background colour):
+- [ ] Store badge at the top of `README.md`, linking to the store page. Use the app's link from the store (`https://apps.repebble.com/<name>_<id>`) and the hex of the store icon's background (`FFAA00`):
 
   ```markdown
   [![Get it on the Pebble App Store](https://img.shields.io/badge/Get_it_on-Pebble_App_Store-COLOUR)](STORE_LINK)

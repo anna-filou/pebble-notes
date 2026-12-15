@@ -96,7 +96,11 @@ resources/images/        - Launcher icon (25x25); action bar icons on a 17x16 ca
                            storage_warning.png: Pebble's 80x80 warning sign (PebbleOS Pebble_80x80_Generic_warning.svg,
                            GENERIC_WARNING_LARGE, rendered 1:1), on error messages (grey)
 design/icons/candidates/ - Launcher icon candidates and the scripts that draw them
-screenshots/             - README screenshots (emery, clock set to 10:30)
+design/icons/            - Store icons (80, 144) on Chrome Yellow, drawn by draw-store-icons.py from the launcher icon
+design/banner-720x320.png - Store banner, drawn by design/draw-banner.py (labels in design/fonts/, Barlow, OFL)
+screenshots/             - Store and README screenshots, <platform>_<n>_<what>.png, clock set to 10:30; the first
+                           five of each platform go to the store, in order
+STORE-LISTING.md         - The store listing's text (name, descriptions, category), ready to paste
 notes/                   - The owner's preferences and parked ideas
 STORE-CHECKLIST.md       - What the Pebble store needs; work through it before a submission
 ```
