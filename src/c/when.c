@@ -10,8 +10,9 @@
 //   - A day: "tomorrow", "the day after tomorrow", a weekday ("Friday",
 //     always 1 to 7 days ahead), a date ("December 20", "20th of December";
 //     next year once it has passed), "in 3 days". With a day, a bare hour is
-//     a daytime hour: 9, 10 and 11 in the morning, 12 to 8 from noon to
-//     20:00 ("tomorrow at 9" is 09:00, "tomorrow at 2" is 14:00). Written
+//     a daytime hour: in the 12 hours from day_start, set on the phone. With
+//     9 (the default), 9, 10 and 11 are in the morning and 12 to 8 from noon
+//     to 20:00 ("tomorrow at 9" is 09:00, "tomorrow at 2" is 14:00). Written
 //     with a leading zero ("tomorrow at 02:00") it is a 24-hour time.
 //   - "In 20 minutes", "in 2 hours", "in an hour", "in half an hour".
 //   - "Tonight", "at night", "in the evening" and "in the afternoon" make a
@@ -554,7 +555,7 @@ static void prv_make_title(const char *text, char *title, int title_size) {
   }
 }
 
-bool when_find(const char *text, WhenTime now, int default_minutes,
+bool when_find(const char *text, WhenTime now, int default_minutes, int day_start,
                WhenTime *at, char *title, int title_size) {
   prv_split(text);
   Found found;
@@ -592,8 +593,12 @@ bool when_find(const char *text, WhenTime now, int default_minutes,
       day = when_days(now.year, found.month, found.mday);
     }
     prv_apply_part(&found);
-    if (found.has_time && found.bare && found.hour <= 8) {
-      found.hour += 12;   // a daytime hour: 1 to 8 is 13:00 to 20:00
+    if (found.has_time && found.bare) {
+      // A daytime hour: the one in the 12 hours from day_start.
+      found.hour %= 12;
+      if (found.hour < day_start) {
+        found.hour += 12;
+      }
     }
     const int minutes = found.has_time ? found.hour * 60 + found.minute : default_minutes;
     result = day * 24 * 60 + minutes;

@@ -63,6 +63,7 @@
 #define KEY_FORMAT 6           // 2 once notes are stored with their place
 #define KEY_REMINDERS 7        // settings from the phone: when to look for reminders
 #define KEY_REMIND_DEFAULT 8   // and the time for a day without one (minutes)
+#define KEY_DAY_START 9        // and the hour daytime starts, for "tomorrow at 2"
 #define STORAGE_FORMAT 2
 #define KEY_NOTE_BASE 100
 
@@ -176,6 +177,7 @@ static bool s_show_date = false;
 static int s_preview_lines = 2;
 static int s_reminders = REMINDERS_EVERYWHERE;
 static int s_remind_default = 10 * 60;  // 10:00
+static int s_day_start = 9;             // "tomorrow at 2" is 14:00
 
 static Window *s_main_window;
 static Layer *s_main_strip;
@@ -430,6 +432,9 @@ static void prv_load(void) {
   }
   if (persist_exists(KEY_REMIND_DEFAULT)) {
     s_remind_default = persist_read_int(KEY_REMIND_DEFAULT);
+  }
+  if (persist_exists(KEY_DAY_START)) {
+    s_day_start = persist_read_int(KEY_DAY_START);
   }
   if (persist_exists(KEY_DELETED)) {
     const int size = persist_read_data(KEY_DELETED, s_deleted, sizeof(s_deleted));
@@ -782,6 +787,11 @@ static void prv_receive_settings(DictionaryIterator *it) {
       remind_default->value->int32 < 24 * 60) {
     s_remind_default = remind_default->value->int32;
     persist_write_int(KEY_REMIND_DEFAULT, s_remind_default);
+  }
+  const Tuple *day_start = dict_find(it, MESSAGE_KEY_DAY_START);
+  if (day_start && day_start->value->int32 >= 0 && day_start->value->int32 <= 12) {
+    s_day_start = day_start->value->int32;
+    persist_write_int(KEY_DAY_START, s_day_start);
   }
   if (changed) {
     prv_notes_changed();
@@ -1344,7 +1354,7 @@ static void prv_new_text(const char *text) {
     const struct tm *local = localtime(&now);
     const WhenTime today = { local->tm_year + 1900, local->tm_mon + 1, local->tm_mday,
                              local->tm_hour, local->tm_min };
-    if (when_find(text, today, s_remind_default, &s_remind_at, s_remind_title,
+    if (when_find(text, today, s_remind_default, s_day_start, &s_remind_at, s_remind_title,
                   sizeof(s_remind_title))) {
       strncpy(s_remind_text, text, sizeof(s_remind_text) - 1);
       s_remind_text[sizeof(s_remind_text) - 1] = '\0';

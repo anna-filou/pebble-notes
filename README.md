@@ -71,7 +71,7 @@ What counts as a time:
 | "in 20 minutes", "in 2 hours", "in an hour", "in half an hour" | that long from now |
 | "tomorrow", "the day after tomorrow", "Friday", "December 20", "in 3 days" | that day at 10:00 (set on the phone) |
 | "tomorrow at 2pm", "Friday at 3pm", "December 20 at 10am" | that day and time |
-| "tomorrow at 9", "tomorrow at 2", "Friday at 8" (a day, no am or pm) | a daytime hour: 9 to 11 in the morning, 12 to 8 from noon to 20:00 (09:00, 14:00, 20:00) |
+| "tomorrow at 9", "tomorrow at 2", "Friday at 8" (a day, no am or pm) | a daytime hour, in the 12 hours from 9:00 (09:00, 14:00, 20:00); “Daytime starts at” on the phone changes 9:00 |
 | "tonight at 8", "at 8 in the evening", "at 8 in the morning" | 20:00, 20:00, 08:00 |
 
 - A weekday is always 1 to 7 days ahead: "Tuesday", said on a Tuesday, is

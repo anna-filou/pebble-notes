@@ -78,11 +78,6 @@ module.exports = [
           '<span style="display: block; text-wrap: pretty">' +
           'Dictate a time (“Take pills at 8pm”, “Call mum tomorrow”) and the ' +
           'watch offers to make it a timeline reminder instead of a&nbsp;note.' +
-          '</span>' +
-          '<span style="display: block; text-wrap: pretty; margin-top: 0.7rem">' +
-          'A day with an hour but no am or pm means daytime: “tomorrow at 9” is ' +
-          '9am, “tomorrow at 8” is 8pm. Without a day, “at 2” is the next ' +
-          '2&nbsp;o’clock.' +
           '</span>'
       },
       {
@@ -102,6 +97,21 @@ module.exports = [
         label: 'Time for a day without one',
         defaultValue: '10:00',
         attributes: { type: 'time' }
+      },
+      {
+        type: 'select',
+        messageKey: 'DAY_START',
+        label: 'Daytime starts at',
+        description: 'For a day and an hour without am or pm. With 9am, ' +
+                     '“tomorrow at 8” is 8pm; with 8am, it’s&nbsp;8am.',
+        defaultValue: '9',
+        options: [
+          { label: '6am', value: '6' },
+          { label: '7am', value: '7' },
+          { label: '8am', value: '8' },
+          { label: '9am', value: '9' },
+          { label: '10am', value: '10' }
+        ]
       }
     ]
   },

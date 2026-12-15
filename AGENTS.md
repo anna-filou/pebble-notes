@@ -146,6 +146,8 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
 8. **Reminders** (2.0): new text from dictation or the keypad goes through
    `when_find` (rules at the top of `when.c` and in the README) if the
    `REMINDERS` setting allows (0 never, 1 Quick Launch only, 2 everywhere).
+   `DAY_START` (default 9) places a bare hour said with a day: "tomorrow at
+   2" is in the 12 hours from 9:00, so 14:00.
    A match opens `reminder_screen.c` ("Create reminder?", when, title; no
    clock strip, so the only time shown is the reminder's; larger type on
    emery and gabbro, where the screen has room): SELECT sends `CMD_REMIND`

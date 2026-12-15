@@ -82,6 +82,8 @@ var STORAGE_KEY = 'notes-plus-plus-state';
 //                  { reminders, remindDefault }: when dictation looks for
 //                  reminders (0 never, 1 Quick Launch, 2 Quick Launch and
 //                  the app), and the time for a day without one ("10:00")
+//                  { dayStart }: the hour daytime starts (9), so "tomorrow
+//                  at 2" is 14:00
 
 function loadState() {
   try {
@@ -113,7 +115,8 @@ function loadState() {
 }
 
 function defaultSettings() {
-  return { previewLines: 2, showDate: false, reminders: 2, remindDefault: '10:00' };
+  return { previewLines: 2, showDate: false, reminders: 2, remindDefault: '10:00',
+           dayStart: 9 };
 }
 
 function saveState(state) {
@@ -202,7 +205,8 @@ function sayHello() {
     PREVIEW_LINES: settings.previewLines,
     SHOW_DATE: settings.showDate ? 1 : 0,
     REMINDERS: settings.reminders,
-    REMIND_DEFAULT: minutesOf(settings.remindDefault)
+    REMIND_DEFAULT: minutesOf(settings.remindDefault),
+    DAY_START: settings.dayStart
   }, function() {}, function() {
     console.log('The watch app is not open; it will sync when it opens');
   });
@@ -340,6 +344,7 @@ Pebble.addEventListener('showConfiguration', function() {
   clay.setSettings('SHOW_DATE', state.settings.showDate);
   clay.setSettings('REMINDERS', String(state.settings.reminders));
   clay.setSettings('REMIND_DEFAULT', state.settings.remindDefault);
+  clay.setSettings('DAY_START', String(state.settings.dayStart));
   Pebble.openURL(clay.generateUrl());
 });
 
@@ -373,6 +378,10 @@ Pebble.addEventListener('webviewclosed', function(e) {
     var minutes = minutesOf(settings.REMIND_DEFAULT.value);
     state.settings.remindDefault = ('0' + Math.floor(minutes / 60)).slice(-2) + ':' +
                                    ('0' + minutes % 60).slice(-2);
+  }
+  if (settings.DAY_START) {
+    var dayStart = parseInt(settings.DAY_START.value, 10);
+    state.settings.dayStart = dayStart >= 0 && dayStart <= 12 ? dayStart : 9;
   }
   // Compare with the notes as they were shown when the page opened, so only
   // what was changed in the box counts. (The watch may have changed other

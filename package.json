@@ -1,7 +1,7 @@
 {
   "name": "notes-plus-plus",
   "author": "PET Projects",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "keywords": [
     "pebble-app"
   ],
@@ -47,7 +47,8 @@
       "NOTE_RANK",
       "REMINDERS",
       "REMIND_DEFAULT",
-      "REMIND_AT"
+      "REMIND_AT",
+      "DAY_START"
     ],
     "resources": {
       "media": [

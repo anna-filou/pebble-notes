@@ -11,12 +11,14 @@ static int s_passed;
 
 // now: Tuesday 15 December 2026 at the given time. Default time 10:00.
 // expected: "2026-12-15 20:00|Title", or NULL for a note.
+static int s_day_start = 9;
+
 static void check_at(int hour, int minute, const char *text, const char *expected) {
   WhenTime now = { 2026, 12, 15, hour, minute };
   WhenTime at;
   char title[200];
   char got[260];
-  if (when_find(text, now, 10 * 60, &at, title, sizeof(title))) {
+  if (when_find(text, now, 10 * 60, s_day_start, &at, title, sizeof(title))) {
     snprintf(got, sizeof(got), "%04d-%02d-%02d %02d:%02d|%s", at.year, at.month, at.day,
              at.hour, at.minute, title);
   } else {
@@ -112,6 +114,14 @@ int main(void) {
   check("Call mum tomorrow at 2am", "2026-12-16 02:00|Call mum");
   check("Call mum tomorrow at 8 in the morning", "2026-12-16 08:00|Call mum");
   check("Call mum tomorrow at 20", "2026-12-16 20:00|Call mum");
+  check("Call mum tomorrow at 12", "2026-12-16 12:00|Call mum");
+  // Daytime starting at 7: 7 to 11 in the morning, 12 to 6 after noon.
+  s_day_start = 7;
+  check("Call mum tomorrow at 7", "2026-12-16 07:00|Call mum");
+  check("Call mum tomorrow at 6", "2026-12-16 18:00|Call mum");
+  check("Call mum tomorrow at 12", "2026-12-16 12:00|Call mum");
+  check_at(20, 0, "Call mum at 2", "2026-12-16 02:00|Call mum");   // no day: as before
+  s_day_start = 9;
   check("Call mum tomorrow at 2pm", "2026-12-16 14:00|Call mum");
   check("Dentist tomorrow 9am", "2026-12-16 09:00|Dentist");
   check("Tomorrow at 9 call the dentist", "2026-12-16 09:00|Call the dentist");
@@ -139,7 +149,7 @@ int main(void) {
     WhenTime now = { 2026, 12, 31, 23, 0 };
     WhenTime at;
     char title[64];
-    when_find("Party tomorrow", now, 600, &at, title, sizeof(title));
+    when_find("Party tomorrow", now, 600, 9, &at, title, sizeof(title));
     if (at.year == 2027 && at.month == 1 && at.day == 1 && at.hour == 10) {
       s_passed++;
     } else {
