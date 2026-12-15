@@ -24,11 +24,21 @@ Dictate notes and set timeline reminders on your Pebble.
 Plain text: the store shows no formatting.
 
 ```
-Say “Buy oat milk” to save a note, or “Call Mom at 6 pm” and Notes++ asks if you want to set a reminder on your Pebble timeline. Set up Quick Launch to start dictating with a long press.
+Say “Buy oat milk” to save a note, or “Call Mom at 6 pm” and Notes++ asks if you want to set a reminder on your Pebble timeline.
 
-Add to an existing note by dictating another line, or move a note to the top of the list to keep it top of mind. On Pebble Time 2 and Pebble Round 2, press Back from dictation to type on the watch keypad instead.
-
-To write or edit notes on your phone, open Notes++ settings in the Pebble app. Notes are plain text. They sync both ways when Notes++ is open on the watch and your phone is connected.
+Features:
+- Quick Launch: start dictating with a long press
+- Choose what Quick Launch does next: show the list, open the new note, or go back to the watchface
+- Say a time and Notes++ offers to set a timeline reminder
+- Add to a note by dictating another line
+- Move a note to the top of the list to keep it top of mind
+- Type on the watch keypad instead: press Back from dictation (Pebble Time 2, Pebble Round 2)
+- Write and edit notes on your phone, in Notes++ settings in the Pebble app. Notes are plain text
+- Notes sync both ways when Notes++ is open on the watch and your phone is connected
+- The watch can hold up to 100 notes, but they all stay on the phone
+- Choose 1 to 3 preview lines in the list, with or without dates
+- The time always at the top
+- Every Pebble with a microphone: Pebble Time, Pebble Time Round, Pebble 2, Pebble 2 Duo, Pebble Time 2 and Pebble Round 2
 
 Setting a reminder by voice requires a connected phone and works in English.
 
