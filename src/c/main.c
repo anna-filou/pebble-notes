@@ -764,8 +764,8 @@ static void prv_inbox_received(DictionaryIterator *it, void *context) {
 // ---------------------------------------------------------------------------
 
 // Draws the time in bold and the date ("/ TUE 15") in the regular weight,
-// in black on white. Both stand on the same baseline. On round screens the pair is
-// centred.
+// in black on white, above a 1-pixel black line. Both stand on the same
+// baseline. On round screens the pair is centred.
 static void prv_strip_update_proc(Layer *layer, GContext *ctx) {
   const GRect bounds = layer_get_bounds(layer);
   graphics_context_set_fill_color(ctx, GColorWhite);
@@ -815,6 +815,11 @@ static void prv_strip_update_proc(Layer *layer, GContext *ctx) {
                      GRect(x + time_width + TIME_DATE_GAP, y, date_width + 4,
                            STRIP_TEXT_BOX_HEIGHT),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+
+  // A thin line along the bottom, so the strip stands apart from what is
+  // under it.
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, GRect(0, bounds.size.h - 1, bounds.size.w, 1), 0, GCornerNone);
 }
 
 static Layer *prv_strip_create(Layer *parent) {
