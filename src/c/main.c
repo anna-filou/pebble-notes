@@ -1,8 +1,9 @@
 // Notes++ - voice notes on the watch, kept in step with the phone.
 //
 // The main screen lists the notes, newest first, under a strip that shows the
-// time and the date. "+ New note" starts dictation. Opening a note shows it in
-// full; SELECT on it offers "Append (dictate)" and "Delete".
+// time and the date. The "+" starts dictation. Opening a note shows it in
+// full; SELECT on it offers "Append (dictate)" and "Delete". On a touch
+// screen, a keypad (keyboard.c) takes over if dictation fails or is cancelled.
 //
 // Notes can also be written, edited and deleted on the phone, in the app's
 // settings page. The watch keeps its own copy of every note, so it works with
@@ -13,6 +14,8 @@
 // Based on Notes+ by Derek Pomery.
 
 #include <pebble.h>
+
+#include "keyboard.h"
 
 // ---------------------------------------------------------------------------
 // Limits (MAX_TEXT_BYTES must match the phone code in src/pkjs/index.js)
@@ -793,6 +796,7 @@ static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   if (s_note_strip) {
     layer_mark_dirty(s_note_strip);
   }
+  keyboard_minute_tick();
 }
 
 // ---------------------------------------------------------------------------
@@ -855,40 +859,71 @@ static void prv_show_message(const char *text) {
 // Dictation
 // ---------------------------------------------------------------------------
 
+// Saves dictated or typed text: a new note, or the end of the open one.
+// Returns NULL, or the error that was shown.
+static const char *prv_save_text(const char *text) {
+  const char *error = s_dictating_new ? prv_add_note(text)
+                                      : prv_append_note(s_note_id, text);
+  if (error) {
+    prv_show_message(error);
+    return error;
+  }
+  prv_notes_changed();
+  if (s_dictating_new) {
+    // Select the new note, just below the "+".
+    menu_layer_set_selected_index(s_menu, (MenuIndex) { .section = 0, .row = 1 },
+                                  MenuRowAlignCenter, false);
+  }
+  return NULL;
+}
+
+// Opened by Quick Launch: leave once the note is saved and synced.
+static void prv_finish_quick_launch(bool saved, bool error_shown) {
+  if (!s_quick_launch) {
+    return;
+  }
+  s_quick_launch = false;
+  if (saved) {
+    s_exit_pending = true;
+    // Closes the app even if the phone never answers.
+    s_exit_timer = app_timer_register(4000, prv_exit_now, NULL);
+  } else if (error_shown) {
+    s_exit_timer = app_timer_register(2800, prv_exit_now, NULL);  // show the error
+  } else {
+    prv_exit_now(NULL);
+  }
+}
+
+static void prv_keyboard_done(const char *text) {
+  const char *error = text ? prv_save_text(text) : NULL;
+  prv_finish_quick_launch(text && !error, error != NULL);
+}
+
+// How many bytes the keypad may take: a whole note, or what is left of the
+// open one.
+static int prv_room_for_text(void) {
+  if (s_dictating_new) {
+    return MAX_TEXT_BYTES;
+  }
+  const int index = prv_find_note(s_note_id);
+  const int used = index < 0 ? 0 : (int)(strlen(s_notes[index].text) + strlen(APPEND_SEPARATOR));
+  return used < MAX_TEXT_BYTES ? MAX_TEXT_BYTES - used : 0;
+}
+
 static void prv_dictation_done(DictationSession *session,
                                DictationSessionStatus status,
                                char *transcription, void *context) {
-  bool saved = false;
-  if (status == DictationSessionStatusSuccess && transcription &&
-      transcription[0]) {
-    const char *error = s_dictating_new ? prv_add_note(transcription)
-                                        : prv_append_note(s_note_id, transcription);
-    if (error) {
-      prv_show_message(error);
-    } else {
-      saved = true;
-      prv_notes_changed();
-      if (s_dictating_new) {
-        // Select the new note, just below "+ New note".
-        menu_layer_set_selected_index(s_menu, (MenuIndex) { .section = 0, .row = 1 },
-                                      MenuRowAlignCenter, false);
-      }
-    }
+  if (status == DictationSessionStatusSuccess && transcription && transcription[0]) {
+    const char *error = prv_save_text(transcription);
+    prv_finish_quick_launch(!error, error != NULL);
+    return;
   }
-
-  if (s_quick_launch) {
-    // Opened by Quick Launch: leave once the note is saved and synced.
-    s_quick_launch = false;
-    if (saved) {
-      s_exit_pending = true;
-      // Closes the app even if the phone never answers.
-      s_exit_timer = app_timer_register(4000, prv_exit_now, NULL);
-    } else if (status == DictationSessionStatusSuccess) {
-      s_exit_timer = app_timer_register(2800, prv_exit_now, NULL);  // show the error
-    } else {
-      prv_exit_now(NULL);
-    }
+  // Dictation failed or was cancelled. On a touchscreen, offer the keypad.
+  if (keyboard_available() && prv_room_for_text() > 0) {
+    keyboard_open(prv_room_for_text(), prv_strip_create, prv_keyboard_done);
+    return;
   }
+  prv_finish_quick_launch(false, false);
 }
 
 static void prv_start_dictation(bool new_note) {

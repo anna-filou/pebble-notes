@@ -73,12 +73,15 @@ The `--vnc` flag enables a VNC-based display backend that doesn't require X11.
 
 ```
 src/c/main.c             - The watch app
+src/c/keyboard.c         - Touch keypad (touch watches only): drawing, touches, buttons
+src/c/t9.c               - The keypad's multi-tap rules (no Pebble APIs)
 src/pkjs/index.js        - Phone side: stores the notes, syncs with the watch, settings page
 src/pkjs/notes.js        - The rules: settings box text, edit detection, merging (no Pebble APIs)
 src/pkjs/config.js       - The settings page, described for Clay
 src/pkjs/textarea.js     - Multi-line text box (a Clay custom component, same as 3 Tasks)
 src/pkjs/page-script.js  - Clay custom function: button colours, Download button
 test/notes-test.js       - Tests for notes.js: node test/notes-test.js
+test/t9-test.c           - Tests for t9.c: gcc -I src/c -o /tmp/t9-test test/t9-test.c src/c/t9.c && /tmp/t9-test
 resources/images/        - Launcher icon (25x25)
 design/icons/candidates/ - Launcher icon candidates and the scripts that draw them
 screenshots/             - README screenshots (emery, clock set to 10:30)
@@ -110,6 +113,10 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
    command numbers must match in `main.c` and `index.js`.
 6. **Settings page**: one Clay textarea with every note, separated by lines
    of `---`; on Save, `notes.js` works out edits, deletions and new notes.
+7. **Keypad** (emery, gabbro; `PBL_TOUCH`): when dictation fails or is
+   cancelled, `keyboard.c` opens a 3 x 4 multi-tap keypad (raw
+   `TouchService`, touch bridge disabled for its window, subscribed only while
+   it shows). SELECT saves, BACK discards (twice if text was typed).
 
 ## Emulator notes (headless cloud sessions)
 
@@ -118,6 +125,10 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
   `pywsgi.WSGIServer(("", self.port)` to `("127.0.0.1", self.port)` in the
   installed `pypkjs/runner/websocket.py`. It is a tooling problem, not an app
   problem.
+- Emulator touches arrive at (0, 0) whatever is tapped (VNC pointer and
+  monitor `mouse_*` alike), so the keypad's keys can't be tapped there. Its
+  rules are tested by test/t9-test.c; the layout was checked with temporary
+  code that types text when the keypad opens.
 - Fake dictation: run `pebble transcribe --emulator emery --vnc "some text"`
   in the background, then start dictation in the app. Stop any earlier
   `pebble transcribe` first, or the next dictation hangs.

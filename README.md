@@ -4,7 +4,7 @@ Voice notes for Pebble, kept in step with your phone. Dictate a note on the
 watch, then read, edit or download it on your phone, or write a note on the
 phone and read it on the watch.
 
-<img src="screenshots/emery_1_list.png" alt="The list of notes" width="200"> <img src="screenshots/emery_2_note.png" alt="A note" width="200"> <img src="screenshots/emery_3_actions.png" alt="Append or delete" width="200">
+<img src="screenshots/emery_1_list.png" alt="The list of notes" width="200"> <img src="screenshots/emery_2_note.png" alt="A note" width="200"> <img src="screenshots/emery_3_actions.png" alt="Append or delete" width="200"> <img src="screenshots/emery_4_keypad.png" alt="The keypad" width="200">
 
 ## How it works
 
@@ -17,6 +17,23 @@ phone and read it on the watch.
   watch's Settings → Quick Launch. It then opens straight into dictation,
   saves the note, syncs it and closes.
 - Taps and swipes work on watches with a touch screen.
+
+## Typing instead of dictating
+
+On a watch with a touch screen (Pebble Time 2, Pebble Round 2), a keypad
+opens when dictation fails or you press BACK on the dictation screen: no
+phone, no signal, or somewhere you can't speak.
+
+- Tap a key for its first letter, again for the next: 2 once is "a",
+  twice "b". After a short pause the next tap starts a new letter.
+- Hold a key for its digit; hold the space key for 0.
+- The arrow gives a capital for the next letter, then all capitals, then
+  lower case. Notes and sentences start with a capital by themselves.
+- Delete removes a letter; hold it to remove a word.
+- SELECT saves the note. BACK leaves without saving; if you typed
+  something, press it twice.
+
+The touch sensor is only switched on while the keypad is showing.
 
 ## Your notes on the phone
 
@@ -65,6 +82,7 @@ pebble build
 pebble install --emulator emery       # run in the emulator
 pebble install --cloudpebble          # or send to your own watch
 node test/notes-test.js               # tests for the phone-side rules
+gcc -I src/c -o /tmp/t9-test test/t9-test.c src/c/t9.c && /tmp/t9-test   # tests for the keypad rules
 ```
 
 Built for every Pebble with a microphone: Pebble Time, Pebble Time Round,
@@ -74,12 +92,15 @@ Pebble 2, Pebble 2 Duo, Pebble Time 2 and Pebble Round 2.
 
 ```
 src/c/main.c             the watch app
+src/c/keyboard.c         the touch keypad: drawing and touches
+src/c/t9.c               the keypad's typing rules
 src/pkjs/index.js        phone side: stores the notes and syncs with the watch
 src/pkjs/notes.js        the rules: the settings box's text, edits, merging
 src/pkjs/config.js       the settings page
 src/pkjs/textarea.js     multi-line text box for the settings page
 src/pkjs/page-script.js  button colours and the Download button
 test/notes-test.js       tests for notes.js
+test/t9-test.c           tests for t9.c
 resources/images/        launcher icon
 design/icons/candidates/ launcher icon candidates and the scripts that draw them
 screenshots/             screenshots (emulator, clock set to 10:30)
