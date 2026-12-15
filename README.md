@@ -178,9 +178,12 @@ STORE-CHECKLIST.md       what the Pebble store needs
 
 ## Credits
 
-- Based on [Notes+](https://apps.repebble.com) by Derek Pomery (version
-  1.1.0), which added appending and a phone copy of the notes. Notes+ was
-  itself inspired by an app called "Simple Notes". No author was listed but it's likely the one by ____.
+- Based on [Notes+](https://apps.repebble.com/notes_6c3b99402ffd45569323b7aa)
+  by Derek Pomery (version 1.1.0, [source](https://m8y.org/pebble/)), which
+  added appending and a phone copy of the notes. Notes+ was itself inspired
+  by an app called “Simple Notes”. No author was listed, but it’s likely
+  [Simple Notes](https://apps.repebble.com/simple-notes_a34cb50e5ee0477abf0a4780)
+  by [ciabattarichri](https://github.com/ciabattarichri).
 - The bell is Pebble's own notification icon, from
   [PebbleOS](https://github.com/coredevices/PebbleOS) (Apache 2.0). The
   smiling star is Pebble's confirmation animation, from Pebble's
