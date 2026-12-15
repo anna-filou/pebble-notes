@@ -24,11 +24,11 @@ becomes a timeline reminder instead.
 ## Reminders
 
 If a new note has a time in it, such as "Take pills at 8pm", the watch
-offers to make it a reminder instead. It shows when, and the text without
-the time words ("Take pills"):
+offers to make it a reminder instead. Under a bell, it shows when, and the
+text without the time words ("Take pills"):
 
 - SELECT sets the reminder: a pin on the timeline at that time, and one buzz
-  when it comes. How it buzzes is up to the watch's notification settings,
+  when it comes. Pebble's smiling star confirms it. How it buzzes is up to the watch's notification settings,
   as for every timeline reminder.
 - DOWN saves the text as a note instead.
 - BACK discards it.
@@ -161,7 +161,7 @@ src/pkjs/page-script.js  button colours and the Download button
 test/notes-test.js       tests for notes.js
 test/t9-test.c           tests for t9.c
 test/when-test.c         tests for when.c
-resources/images/        launcher icon, action bar icons (tick, note)
+resources/images/        launcher icon, action bar icons (tick, note), bell, confirmation animation
 design/icons/candidates/ launcher icon candidates and the scripts that draw them
 screenshots/             screenshots (emulator, clock set to 10:30)
 notes/                   preferences and ideas for later
@@ -172,6 +172,11 @@ notes/                   preferences and ideas for later
 - Based on [Notes+](https://apps.repebble.com) by Derek Pomery (version
   1.1.0), which added appending and a phone copy of the notes. Notes+ was
   itself inspired by a Simple Notes app. Thank you, Derek.
+- The bell is Pebble's own notification icon, from
+  [PebbleOS](https://github.com/coredevices/PebbleOS) (Apache 2.0). The
+  smiling star is Pebble's confirmation animation, from Pebble's
+  [pdc-sequence](https://github.com/pebble-examples/pdc-sequence) example
+  (MIT).
 - Notes++ adds the clock strip, writing and editing notes on the phone with
   sync in both directions, timeline reminders, a touch keypad, and a stock
   Clay settings page.

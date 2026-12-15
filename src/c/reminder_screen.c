@@ -7,6 +7,8 @@
 
 static Window *s_window;
 static Layer *s_strip;
+static BitmapLayer *s_icon_layer;  // a bell, as on notifications
+static GBitmap *s_icon;
 static TextLayer *s_label;   // "Reminder"
 static TextLayer *s_when;    // "Today 20:00"
 static TextLayer *s_title;   // "Take pills"
@@ -101,7 +103,17 @@ static void prv_load(Window *window) {
 #endif
 
   const int width = bounds.size.w - ACTION_BAR_WIDTH - 2 * TEXT_LEFT;
-  int y = strip_height + PBL_IF_ROUND_ELSE(4, 6);
+
+  int y = strip_height + PBL_IF_ROUND_ELSE(4, 8);
+  // The bell: Pebble's own notification icon (25 x 25, as on the timeline).
+  s_icon = gbitmap_create_with_resource(RESOURCE_ID_REMINDER_ICON);
+  const GSize icon_size = gbitmap_get_bounds(s_icon).size;
+  const int icon_x = PBL_IF_ROUND_ELSE(TEXT_LEFT + (width - icon_size.w) / 2, TEXT_LEFT);
+  s_icon_layer = bitmap_layer_create(GRect(icon_x, y, icon_size.w, icon_size.h));
+  bitmap_layer_set_bitmap(s_icon_layer, s_icon);
+  bitmap_layer_set_compositing_mode(s_icon_layer, GCompOpSet);
+  layer_add_child(root, bitmap_layer_get_layer(s_icon_layer));
+  y += icon_size.h + 2;
   // "Reminder": secondary, so smaller and regular weight.
   s_label = prv_text(root, GRect(TEXT_LEFT, y, width, 22), FONT_KEY_GOTHIC_18, "Reminder");
   y += 20;
@@ -129,6 +141,8 @@ static void prv_unload(Window *window) {
   action_bar_layer_destroy(s_action_bar);
   gbitmap_destroy(s_icon_check);
   gbitmap_destroy(s_icon_note);
+  bitmap_layer_destroy(s_icon_layer);
+  gbitmap_destroy(s_icon);
   text_layer_destroy(s_label);
   text_layer_destroy(s_when);
   text_layer_destroy(s_title);

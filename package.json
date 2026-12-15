@@ -1,7 +1,7 @@
 {
   "name": "notes-plus-plus",
   "author": "PET Projects",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "keywords": [
     "pebble-app"
   ],
@@ -66,6 +66,16 @@
           "type": "bitmap",
           "name": "ICON_NOTE",
           "file": "images/action_bar_icon_note.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "REMINDER_ICON",
+          "file": "images/reminder_icon.png"
+        },
+        {
+          "type": "raw",
+          "name": "CONFIRM_SEQUENCE",
+          "file": "images/confirm_sequence.pdc"
         }
       ]
     }

@@ -88,7 +88,10 @@ src/pkjs/page-script.js  - Clay custom function: button colours, Download button
 test/notes-test.js       - Tests for notes.js: node test/notes-test.js
 test/t9-test.c           - Tests for t9.c: gcc -I src/c -o /tmp/t9-test test/t9-test.c src/c/t9.c && /tmp/t9-test
 test/when-test.c         - Tests for when.c: gcc -I src/c -o /tmp/when-test test/when-test.c src/c/when.c && /tmp/when-test
-resources/images/        - Launcher icon (25x25); action bar icons on a 17x16 canvas: Pebble's tick, and a note drawn to match
+resources/images/        - Launcher icon (25x25); action bar icons on a 17x16 canvas: Pebble's tick, and a note drawn to match;
+                           reminder_icon.png: Pebble's 25x25 notification bell (PebbleOS Pebble_25x25_Generic_notification.svg,
+                           rendered 1:1 and made black on transparent); confirm_sequence.pdc: Pebble's confirmation
+                           animation (pdc-sequence example, MIT), played on "Reminder set"
 design/icons/candidates/ - Launcher icon candidates and the scripts that draw them
 screenshots/             - README screenshots (emery, clock set to 10:30)
 notes/                   - The owner's preferences and parked ideas

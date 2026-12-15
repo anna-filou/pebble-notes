@@ -934,6 +934,34 @@ static TextLayer *s_message_layer;
 static AppTimer *s_message_timer;
 static char s_message_text[64];
 
+// A success ("Reminder set") also plays Pebble's confirmation animation, a
+// tick drawn in black on white (confirm_sequence.pdc, from Pebble's
+// pdc-sequence example). Problems stay white text on black.
+#define ANIMATION_FRAME_MS 33
+static bool s_message_success;
+static GDrawCommandSequence *s_message_sequence;
+static Layer *s_message_animation;
+static AppTimer *s_message_frame_timer;
+static int s_message_frame;
+
+static void prv_message_next_frame(void *data) {
+  s_message_frame_timer = NULL;
+  const int frames = gdraw_command_sequence_get_num_frames(s_message_sequence);
+  if (s_message_frame < frames - 1) {
+    s_message_frame++;
+    layer_mark_dirty(s_message_animation);
+    s_message_frame_timer = app_timer_register(ANIMATION_FRAME_MS, prv_message_next_frame, NULL);
+  }
+}
+
+static void prv_message_animation_update(Layer *layer, GContext *ctx) {
+  GDrawCommandFrame *frame =
+      gdraw_command_sequence_get_frame_by_index(s_message_sequence, s_message_frame);
+  if (frame) {
+    gdraw_command_frame_draw(ctx, s_message_sequence, frame, GPointZero);
+  }
+}
+
 static void prv_message_timeout(void *data) {
   s_message_timer = NULL;
   if (s_message_window) {
@@ -944,13 +972,27 @@ static void prv_message_timeout(void *data) {
 static void prv_message_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   const GRect bounds = layer_get_bounds(root);
+  int text_top = bounds.size.h / 2 - 45;
+  if (s_message_success) {
+    s_message_sequence = gdraw_command_sequence_create_with_resource(RESOURCE_ID_CONFIRM_SEQUENCE);
+    const GSize size = gdraw_command_sequence_get_bounds_size(s_message_sequence);
+    // The tick and one line of text, centred together.
+    const int top = (bounds.size.h - size.h - 34) / 2;
+    s_message_animation = layer_create(
+        GRect((bounds.size.w - size.w) / 2, top, size.w, size.h));
+    layer_set_update_proc(s_message_animation, prv_message_animation_update);
+    layer_add_child(root, s_message_animation);
+    s_message_frame = 0;
+    s_message_frame_timer = app_timer_register(ANIMATION_FRAME_MS, prv_message_next_frame, NULL);
+    text_top = top + size.h;
+  }
   s_message_layer = text_layer_create(
-      GRect(TEXT_LEFT, bounds.size.h / 2 - 45, bounds.size.w - 2 * TEXT_LEFT, 100));
+      GRect(TEXT_LEFT, text_top, bounds.size.w - 2 * TEXT_LEFT, 100));
   text_layer_set_text(s_message_layer, s_message_text);
   text_layer_set_font(s_message_layer, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
   text_layer_set_text_alignment(s_message_layer, GTextAlignmentCenter);
   text_layer_set_background_color(s_message_layer, GColorClear);
-  text_layer_set_text_color(s_message_layer, GColorWhite);
+  text_layer_set_text_color(s_message_layer, s_message_success ? GColorBlack : GColorWhite);
   layer_add_child(root, text_layer_get_layer(s_message_layer));
 }
 
@@ -959,19 +1001,32 @@ static void prv_message_unload(Window *window) {
     app_timer_cancel(s_message_timer);
     s_message_timer = NULL;
   }
+  if (s_message_frame_timer) {
+    app_timer_cancel(s_message_frame_timer);
+    s_message_frame_timer = NULL;
+  }
+  if (s_message_animation) {
+    layer_destroy(s_message_animation);
+    s_message_animation = NULL;
+  }
+  if (s_message_sequence) {
+    gdraw_command_sequence_destroy(s_message_sequence);
+    s_message_sequence = NULL;
+  }
   text_layer_destroy(s_message_layer);
   window_destroy(window);
   s_message_window = NULL;
 }
 
-static void prv_show_message(const char *text) {
+static void prv_open_message(const char *text, bool success) {
   if (s_message_window) {
     window_stack_remove(s_message_window, false);
   }
+  s_message_success = success;
   strncpy(s_message_text, text, sizeof(s_message_text) - 1);
   s_message_text[sizeof(s_message_text) - 1] = '\0';
   s_message_window = window_create();
-  window_set_background_color(s_message_window, GColorBlack);
+  window_set_background_color(s_message_window, success ? GColorWhite : GColorBlack);
   window_set_window_handlers(s_message_window, (WindowHandlers) {
     .load = prv_message_load,
     .unload = prv_message_unload,
@@ -979,6 +1034,14 @@ static void prv_show_message(const char *text) {
   window_stack_push(s_message_window, true);
   vibes_double_pulse();
   s_message_timer = app_timer_register(2500, prv_message_timeout, NULL);
+}
+
+static void prv_show_message(const char *text) {
+  prv_open_message(text, false);
+}
+
+static void prv_show_success(const char *text) {
+  prv_open_message(text, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -1097,7 +1160,7 @@ static void prv_reminder_answered(uint32_t id, int result) {
   }
   if (result == REMINDED_OK) {
     prv_reminder_done();
-    prv_show_message("Reminder set");
+    prv_show_success("Reminder set");
   } else if (result == REMINDED_NOT_ALLOWED) {
     prv_reminder_as_note("Allow timeline\nin the Pebble app.\nSaved as a note.");
   } else {
