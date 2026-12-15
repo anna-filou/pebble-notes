@@ -58,10 +58,12 @@ static void prv_format_when(void) {
 }
 
 static void prv_choose(ReminderChoice choice) {
-  window_stack_remove(s_window, true);
   if (s_done) {
     s_done(choice);
   }
+  // A screen opened by the choice ("Reminder set") slides in over this one,
+  // which then goes without a second animation.
+  window_stack_remove(s_window, window_stack_get_top_window() == s_window);
 }
 
 static void prv_select_click(ClickRecognizerRef recognizer, void *context) {

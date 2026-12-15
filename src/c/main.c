@@ -963,39 +963,6 @@ static void prv_message_timeout(void *data) {
   }
 }
 
-static void prv_message_load(Window *window) {
-  Layer *root = window_get_root_layer(window);
-  const GRect bounds = layer_get_bounds(root);
-  int text_top = bounds.size.h / 2 - 45;
-  // As on the watch's own dialogs: GOTHIC_28 on the large screens (emery,
-  // gabbro), GOTHIC_24_BOLD on the others.
-  const bool large = bounds.size.h >= 200;
-  const char *font = large && s_message_success ? FONT_KEY_GOTHIC_28 : FONT_KEY_GOTHIC_24_BOLD;
-  if (s_message_success) {
-    s_message_sequence = gdraw_command_sequence_create_with_resource(RESOURCE_ID_CONFIRM_SEQUENCE);
-    const GSize size = gdraw_command_sequence_get_bounds_size(s_message_sequence);
-    // The star and one line of text, centred together.
-    // The watch's own dialogs put the icon 42 px from the top on large screens.
-    const int top = large ? PBL_IF_ROUND_ELSE(48, 42) : (bounds.size.h - size.h - 34) / 2;
-    // The sparkles fly up to 15 px above and 26 px right of the 80 x 80 box,
-    // so the layer covers the whole window and the box is placed inside it.
-    s_message_origin = GPoint((bounds.size.w - size.w) / 2, top);
-    s_message_animation = layer_create(bounds);
-    layer_set_update_proc(s_message_animation, prv_message_animation_update);
-    layer_add_child(root, s_message_animation);
-    s_message_elapsed = 0;  // the first frame until the window has slid in
-    text_top = top + size.h + (large ? 12 : 0);
-  }
-  s_message_layer = text_layer_create(
-      GRect(TEXT_LEFT, text_top, bounds.size.w - 2 * TEXT_LEFT, 100));
-  text_layer_set_text(s_message_layer, s_message_text);
-  text_layer_set_font(s_message_layer, fonts_get_system_font(font));
-  text_layer_set_text_alignment(s_message_layer, GTextAlignmentCenter);
-  text_layer_set_background_color(s_message_layer, GColorClear);
-  text_layer_set_text_color(s_message_layer, s_message_success ? GColorBlack : GColorWhite);
-  layer_add_child(root, text_layer_get_layer(s_message_layer));
-}
-
 // The animation's progress, from the system's Animation timing.
 static void prv_message_player_update(Animation *animation, const AnimationProgress progress) {
   const uint32_t total = gdraw_command_sequence_get_total_duration(s_message_sequence);
@@ -1016,21 +983,48 @@ static void prv_message_player_stopped(Animation *animation, bool finished, void
   }
 }
 
-// Timing starts once the window has slid in, as on the watch's own dialogs.
-static void prv_message_appear(Window *window) {
-  if (s_message_sequence) {
-    if (!s_message_player && s_message_elapsed == 0) {
-      s_message_player = animation_create();
-      animation_set_duration(s_message_player,
-                             gdraw_command_sequence_get_total_duration(s_message_sequence));
-      animation_set_curve(s_message_player, AnimationCurveLinear);
-      animation_set_implementation(s_message_player, &s_message_player_implementation);
-      animation_set_handlers(s_message_player, (AnimationHandlers) {
-        .stopped = prv_message_player_stopped,
-      }, NULL);
-      animation_schedule(s_message_player);
-    }
-  } else if (!s_message_timer) {
+static void prv_message_load(Window *window) {
+  Layer *root = window_get_root_layer(window);
+  const GRect bounds = layer_get_bounds(root);
+  int text_top = bounds.size.h / 2 - 45;
+  // As on the watch's own dialogs: GOTHIC_28 on the large screens (emery,
+  // gabbro), GOTHIC_24_BOLD on the others.
+  const bool large = bounds.size.h >= 200;
+  const char *font = large && s_message_success ? FONT_KEY_GOTHIC_28 : FONT_KEY_GOTHIC_24_BOLD;
+  if (s_message_success) {
+    s_message_sequence = gdraw_command_sequence_create_with_resource(RESOURCE_ID_CONFIRM_SEQUENCE);
+    const GSize size = gdraw_command_sequence_get_bounds_size(s_message_sequence);
+    // The star and one line of text, centred together.
+    // The watch's own dialogs put the icon 42 px from the top on large screens.
+    const int top = large ? PBL_IF_ROUND_ELSE(48, 42) : (bounds.size.h - size.h - 34) / 2;
+    // The sparkles fly up to 15 px above and 26 px right of the 80 x 80 box,
+    // so the layer covers the whole window and the box is placed inside it.
+    s_message_origin = GPoint((bounds.size.w - size.w) / 2, top);
+    s_message_animation = layer_create(bounds);
+    layer_set_update_proc(s_message_animation, prv_message_animation_update);
+    layer_add_child(root, s_message_animation);
+    // It plays while the window slides in, as on the watch's own dialogs.
+    s_message_elapsed = 0;
+    s_message_player = animation_create();
+    animation_set_duration(s_message_player,
+                           gdraw_command_sequence_get_total_duration(s_message_sequence));
+    animation_set_curve(s_message_player, AnimationCurveLinear);
+    animation_set_implementation(s_message_player, &s_message_player_implementation);
+    animation_set_handlers(s_message_player, (AnimationHandlers) {
+      .stopped = prv_message_player_stopped,
+    }, NULL);
+    animation_schedule(s_message_player);
+    text_top = top + size.h + (large ? 12 : 0);
+  }
+  s_message_layer = text_layer_create(
+      GRect(TEXT_LEFT, text_top, bounds.size.w - 2 * TEXT_LEFT, 100));
+  text_layer_set_text(s_message_layer, s_message_text);
+  text_layer_set_font(s_message_layer, fonts_get_system_font(font));
+  text_layer_set_text_alignment(s_message_layer, GTextAlignmentCenter);
+  text_layer_set_background_color(s_message_layer, GColorClear);
+  text_layer_set_text_color(s_message_layer, s_message_success ? GColorBlack : GColorWhite);
+  layer_add_child(root, text_layer_get_layer(s_message_layer));
+  if (!s_message_success) {
     s_message_timer = app_timer_register(MESSAGE_MS, prv_message_timeout, NULL);
   }
 }
@@ -1071,7 +1065,6 @@ static void prv_open_message(const char *text, bool success) {
                                       : GColorBlack);
   window_set_window_handlers(s_message_window, (WindowHandlers) {
     .load = prv_message_load,
-    .appear = prv_message_appear,
     .unload = prv_message_unload,
   });
   window_stack_push(s_message_window, true);
@@ -1201,8 +1194,7 @@ static void prv_reminder_answered(uint32_t id, int result) {
     return;
   }
   if (result == REMINDED_OK) {
-    prv_reminder_done();
-    prv_show_success("Reminder set");
+    prv_reminder_done();  // "Reminder set" was shown on SELECT
   } else if (result == REMINDED_NOT_ALLOWED) {
     prv_reminder_as_note("Allow timeline\nin the Pebble app.\nSaved as a note.");
   } else {
@@ -1216,7 +1208,7 @@ static void prv_reminder_timeout(void *data) {
     // The phone has it but didn't answer: it may still make the pin.
     APP_LOG(APP_LOG_LEVEL_WARNING, "The phone did not answer about the reminder");
   }
-  prv_reminder_as_note("No phone:\nsaved as a note");
+  prv_reminder_as_note("Couldn't set\nthe reminder:\nsaved as a note");
 }
 
 static void prv_reminder_chosen(ReminderChoice choice) {
@@ -1233,6 +1225,10 @@ static void prv_reminder_chosen(ReminderChoice choice) {
   s_remind_state = REMIND_WAITING;
   s_remind_timer = app_timer_register(REMIND_WAIT_MS, prv_reminder_timeout, NULL);
   prv_send_reminder();
+  // Confirmed at once, as the watch's own actions are; the phone answers in
+  // under a second. If it then fails or doesn't answer, the text is saved
+  // as a note and a message says so.
+  prv_show_success("Reminder set");
 }
 
 // New text from dictation or the keypad: a reminder if it has a time in it
