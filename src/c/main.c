@@ -938,28 +938,19 @@ static char s_message_text[64];
 // confirmation animation, a smiling star (confirm_sequence.pdc, from Pebble's
 // pdc-sequence example; the same file as in PebbleOS). Problems stay white
 // text on black.
-#define ANIMATION_FRAME_MS 33
+// How long a message stays up. A success closes when its animation ends, as
+// the watch's own confirmations do (about 1.5 s).
+#define MESSAGE_MS 2500
 static bool s_message_success;
 static GDrawCommandSequence *s_message_sequence;
 static Layer *s_message_animation;
-static AppTimer *s_message_frame_timer;
-static int s_message_frame;
-
-static void prv_message_next_frame(void *data) {
-  s_message_frame_timer = NULL;
-  const int frames = gdraw_command_sequence_get_num_frames(s_message_sequence);
-  if (s_message_frame < frames - 1) {
-    s_message_frame++;
-    layer_mark_dirty(s_message_animation);
-    s_message_frame_timer = app_timer_register(ANIMATION_FRAME_MS, prv_message_next_frame, NULL);
-  }
-}
-
-static GPoint s_message_origin;  // where the animation's 80 x 80 box sits
+static Animation *s_message_player;  // plays the sequence in its own time
+static uint32_t s_message_elapsed;   // ms into the sequence
+static GPoint s_message_origin;      // where the animation's 80 x 80 box sits
 
 static void prv_message_animation_update(Layer *layer, GContext *ctx) {
   GDrawCommandFrame *frame =
-      gdraw_command_sequence_get_frame_by_index(s_message_sequence, s_message_frame);
+      gdraw_command_sequence_get_frame_by_elapsed(s_message_sequence, s_message_elapsed);
   if (frame) {
     gdraw_command_frame_draw(ctx, s_message_sequence, frame, s_message_origin);
   }
@@ -992,8 +983,7 @@ static void prv_message_load(Window *window) {
     s_message_animation = layer_create(bounds);
     layer_set_update_proc(s_message_animation, prv_message_animation_update);
     layer_add_child(root, s_message_animation);
-    s_message_frame = 0;
-    s_message_frame_timer = app_timer_register(ANIMATION_FRAME_MS, prv_message_next_frame, NULL);
+    s_message_elapsed = 0;  // the first frame until the window has slid in
     text_top = top + size.h + (large ? 12 : 0);
   }
   s_message_layer = text_layer_create(
@@ -1006,14 +996,53 @@ static void prv_message_load(Window *window) {
   layer_add_child(root, text_layer_get_layer(s_message_layer));
 }
 
+// The animation's progress, from the system's Animation timing.
+static void prv_message_player_update(Animation *animation, const AnimationProgress progress) {
+  const uint32_t total = gdraw_command_sequence_get_total_duration(s_message_sequence);
+  s_message_elapsed = (uint32_t)((uint64_t)progress * (total - 1) / ANIMATION_NORMALIZED_MAX);
+  layer_mark_dirty(s_message_animation);
+}
+
+static const AnimationImplementation s_message_player_implementation = {
+  .update = prv_message_player_update,
+};
+
+// The animation has played: close, as the watch's own confirmations do.
+// (Animations destroy themselves once stopped.)
+static void prv_message_player_stopped(Animation *animation, bool finished, void *context) {
+  s_message_player = NULL;
+  if (finished) {
+    prv_message_timeout(NULL);
+  }
+}
+
+// Timing starts once the window has slid in, as on the watch's own dialogs.
+static void prv_message_appear(Window *window) {
+  if (s_message_sequence) {
+    if (!s_message_player && s_message_elapsed == 0) {
+      s_message_player = animation_create();
+      animation_set_duration(s_message_player,
+                             gdraw_command_sequence_get_total_duration(s_message_sequence));
+      animation_set_curve(s_message_player, AnimationCurveLinear);
+      animation_set_implementation(s_message_player, &s_message_player_implementation);
+      animation_set_handlers(s_message_player, (AnimationHandlers) {
+        .stopped = prv_message_player_stopped,
+      }, NULL);
+      animation_schedule(s_message_player);
+    }
+  } else if (!s_message_timer) {
+    s_message_timer = app_timer_register(MESSAGE_MS, prv_message_timeout, NULL);
+  }
+}
+
 static void prv_message_unload(Window *window) {
   if (s_message_timer) {
     app_timer_cancel(s_message_timer);
     s_message_timer = NULL;
   }
-  if (s_message_frame_timer) {
-    app_timer_cancel(s_message_frame_timer);
-    s_message_frame_timer = NULL;
+  if (s_message_player) {
+    animation_unschedule(s_message_player);
+    s_message_player = NULL;
   }
   if (s_message_animation) {
     layer_destroy(s_message_animation);
@@ -1042,11 +1071,11 @@ static void prv_open_message(const char *text, bool success) {
                                       : GColorBlack);
   window_set_window_handlers(s_message_window, (WindowHandlers) {
     .load = prv_message_load,
+    .appear = prv_message_appear,
     .unload = prv_message_unload,
   });
   window_stack_push(s_message_window, true);
   vibes_double_pulse();
-  s_message_timer = app_timer_register(2500, prv_message_timeout, NULL);
 }
 
 static void prv_show_message(const char *text) {
