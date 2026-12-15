@@ -88,7 +88,16 @@
 // The list. The "+ New" row is short; a note's row fits its preview (1 to 3
 // lines of the 24-point bold font, as set on the phone) and, if chosen, the
 // date in the 18-point regular font.
-#define PLUS_ROW_HEIGHT PBL_IF_ROUND_ELSE(44, 40)
+// The black band of the highlighted row is its height plus the 1-pixel
+// separator (40) on rectangular screens and its height (44) on round ones,
+// starting a pixel higher there. Even bands let "+ New" sit exactly in the
+// middle (measured on screenshots: 13 pixels above and below, 15 on round).
+#define PLUS_ROW_HEIGHT PBL_IF_ROUND_ELSE(44, 39)
+#define PLUS_BAND_EXTRA PBL_IF_ROUND_ELSE(2, 1)
+// In GOTHIC_24_BOLD, "+ New" is 14 pixels tall and starts 11 pixels below
+// the top of its text box (measured on screenshots).
+#define NEW_TEXT_HEIGHT 14
+#define NEW_TEXT_TOP 11
 #define PREVIEW_LINE_HEIGHT 24   // one line of the 24-point font
 #define ROW_TEXT_TOP (-2)        // the text box starts a little above the row
 #define ROW_BOTTOM_SPACE 10      // space under the last line
@@ -1606,7 +1615,8 @@ static void prv_menu_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index
     graphics_context_set_text_color(
         ctx, menu_cell_layer_is_highlighted(cell) ? GColorWhite : GColorBlack);
     graphics_draw_text(ctx, "+ New", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                       GRect(TEXT_LEFT, (bounds.size.h - 30) / 2, bounds.size.w - 2 * TEXT_LEFT, 30),
+                       GRect(TEXT_LEFT, (bounds.size.h + PLUS_BAND_EXTRA - NEW_TEXT_HEIGHT) / 2 - NEW_TEXT_TOP,
+                             bounds.size.w - 2 * TEXT_LEFT, 30),
                        GTextOverflowModeTrailingEllipsis,
                        PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft), NULL);
     return;
