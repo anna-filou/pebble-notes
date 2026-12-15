@@ -413,7 +413,6 @@ static void prv_load(Window *window) {
   const GRect bounds = layer_get_bounds(root);
 
   s_strip = s_make_strip(root);
-  const int strip_height = layer_get_frame(s_strip).size.h;
 
 #if defined(PBL_ROUND)
   const int width = ROUND_KEY_WIDTH * KEY_COLUMNS;
@@ -426,8 +425,13 @@ static void prv_load(Window *window) {
 #endif
 
   // On round screens the line of text sits just above the keypad, where the
-  // screen is wide enough for it, whatever the height of the strip.
-  const int text_top = PBL_IF_ROUND_ELSE(s_keypad.origin.y - ROUND_TEXT_HEIGHT, strip_height);
+  // screen is wide enough for it, whatever the height of the strip; on the
+  // others, right under the strip.
+#if defined(PBL_ROUND)
+  const int text_top = s_keypad.origin.y - ROUND_TEXT_HEIGHT;
+#else
+  const int text_top = layer_get_frame(s_strip).size.h;
+#endif
   s_text_layer = layer_create(GRect(0, text_top, bounds.size.w,
                                     s_keypad.origin.y - text_top));
   layer_set_update_proc(s_text_layer, prv_text_update_proc);
