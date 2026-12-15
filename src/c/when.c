@@ -369,7 +369,8 @@ static bool prv_match_time(int i, Found *found) {
   }
   bool oclock = false;
   if (!meridiem && !has_minutes &&
-      (prv_is(t + 1, "o'clock") || prv_is(t + 1, "oclock"))) {
+      (prv_is(t + 1, "o'clock") || prv_is(t + 1, "o’clock") ||
+       prv_is(t + 1, "oclock"))) {
     oclock = true;
     used = 2;
   }

@@ -1,7 +1,7 @@
 // Notes++ - voice notes on the watch, kept in step with the phone.
 //
 // The main screen lists the notes, in their order, under a strip that shows the
-// time and the date. The "+" starts dictation. Opening a note shows it in
+// time and the date. "+ New" starts dictation. Opening a note shows it in
 // full; SELECT on it offers "Append (dictate)", "Push to top" and "Delete".
 // Notes are listed in their own order (rank), not by date: new notes and
 // pushed notes go to the top, and the phone can reorder them.
@@ -85,12 +85,10 @@
 #define STRIP_DIGIT_TOP 10
 #define TIME_DATE_GAP 6        // space between the time and the date's slash
 
-// The list. The "+" row is short; a note's row fits its preview (1 to 3
+// The list. The "+ New" row is short; a note's row fits its preview (1 to 3
 // lines of the 24-point bold font, as set on the phone) and, if chosen, the
 // date in the 18-point regular font.
 #define PLUS_ROW_HEIGHT PBL_IF_ROUND_ELSE(44, 40)
-#define PLUS_SIZE 15             // the "+": 15 pixels across, lines 3 thick
-#define PLUS_THICKNESS 3
 #define PREVIEW_LINE_HEIGHT 24   // one line of the 24-point font
 #define ROW_TEXT_TOP (-2)        // the text box starts a little above the row
 #define ROW_BOTTOM_SPACE 10      // space under the last line
@@ -492,7 +490,7 @@ static const char *prv_store_note(uint32_t id, uint32_t changed, uint32_t rank,
   prv_insert_sorted(updated);
   Note *note = &s_notes[prv_find_note(id)];
   if (!prv_write_note(note)) {
-    return "Couldn't save fully.\nStorage may be full.";
+    return "Couldn’t save fully.\nStorage may be full.";
   }
   return NULL;
 }
@@ -733,7 +731,7 @@ static void prv_receive_put(uint32_t id, uint32_t changed, uint32_t rank,
   const char *error = prv_store_note(id, changed, rank, text);
   if (error) {
     APP_LOG(APP_LOG_LEVEL_WARNING, "Note from phone not stored: %s", error);
-    prv_show_message("Some notes from\nyour phone don't\nfit on the watch.");
+    prv_show_message("Some notes from\nyour phone don’t\nfit on the watch.");
     return;
   }
   prv_notes_changed();
@@ -1137,7 +1135,7 @@ static void prv_save_text(const char *text) {
   }
   prv_notes_changed();
   if (s_dictating_new) {
-    // Select the new note, just below the "+".
+    // Select the new note, just below "+ New".
     menu_layer_set_selected_index(s_menu, (MenuIndex) { .section = 0, .row = 1 },
                                   MenuRowAlignCenter, false);
   }
@@ -1212,7 +1210,7 @@ static bool prv_reminder_failed(void) {
 }
 
 // "Creating reminder…": shown while the phone makes the pin, then covered
-// by "Reminder set" or "Couldn't set reminder", which slide in over it; it
+// by "Reminder set" or "Couldn’t set reminder", which slide in over it; it
 // then goes without a second animation, so the list never shows in between.
 static Window *s_progress_window;
 static TextLayer *s_progress_layer;
@@ -1294,7 +1292,7 @@ static void prv_reminder_answered(uint32_t id, int result) {
   } else if (result == REMINDED_NOT_ALLOWED) {
     prv_reminder_as_note("Allow timeline in the Pebble app.\nSaved as note.");
   } else {
-    prv_reminder_as_note("Couldn't set reminder.\nSaved as note.");
+    prv_reminder_as_note("Couldn’t set reminder.\nSaved as note.");
   }
 }
 
@@ -1304,7 +1302,7 @@ static void prv_reminder_timeout(void *data) {
     // The phone has it but didn't answer: it may still make the pin.
     APP_LOG(APP_LOG_LEVEL_WARNING, "The phone did not answer about the reminder");
   }
-  prv_reminder_as_note("Couldn't set reminder.\nSaved as note.");
+  prv_reminder_as_note("Couldn’t set reminder.\nSaved as note.");
 }
 
 static void prv_reminder_chosen(ReminderChoice choice) {
@@ -1436,7 +1434,7 @@ static void prv_actions_closed(ActionMenu *menu, const ActionMenuItem *item,
     prv_start_dictation(false);
   } else if (action == ACTION_TOP) {
     if (!prv_push_to_top(s_note_id)) {
-      prv_show_message("Couldn't save.\nStorage may be full.");
+      prv_show_message("Couldn’t save.\nStorage may be full.");
       return;
     }
     // Back to the list, with the note selected at the top.
@@ -1563,7 +1561,7 @@ static void prv_open_note(uint32_t id) {
 // ---------------------------------------------------------------------------
 
 static uint16_t prv_menu_rows(MenuLayer *menu, uint16_t section, void *context) {
-  return s_count + 1;  // the "+" row, then the notes
+  return s_count + 1;  // the "+ New" row, then the notes
 }
 
 // The start of a note on one stream of text: line breaks become spaces.
@@ -1603,15 +1601,14 @@ static void prv_menu_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index
                               void *context) {
   const GRect bounds = layer_get_bounds(cell);
   if (index->row == 0) {
-    // A "+", centred: starts dictation for a new note. Drawn as two bars, in
-    // the row's text colour (white when the row is selected).
-    graphics_context_set_fill_color(
+    // "+ New": starts dictation for a new note. Same font and left edge as
+    // the notes (centred on round screens, as they are).
+    graphics_context_set_text_color(
         ctx, menu_cell_layer_is_highlighted(cell) ? GColorWhite : GColorBlack);
-    const int x = (bounds.size.w - PLUS_SIZE) / 2;
-    const int y = (bounds.size.h - PLUS_SIZE) / 2;
-    const int middle = (PLUS_SIZE - PLUS_THICKNESS) / 2;
-    graphics_fill_rect(ctx, GRect(x, y + middle, PLUS_SIZE, PLUS_THICKNESS), 0, GCornerNone);
-    graphics_fill_rect(ctx, GRect(x + middle, y, PLUS_THICKNESS, PLUS_SIZE), 0, GCornerNone);
+    graphics_draw_text(ctx, "+ New", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                       GRect(TEXT_LEFT, (bounds.size.h - 30) / 2, bounds.size.w - 2 * TEXT_LEFT, 30),
+                       GTextOverflowModeTrailingEllipsis,
+                       PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft), NULL);
     return;
   }
   const Note *note = &s_notes[index->row - 1];

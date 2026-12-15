@@ -107,8 +107,8 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
 ## Architecture
 
 1. **Main window**: a clock strip (time in bold, "/ TUE 15" in regular, black
-   on white) above a `MenuLayer`. Row 0 is a centred "+" that starts
-   dictation; the other rows show the start of each note (1 to 3 lines, and
+   on white) above a `MenuLayer`. Row 0 is "+ New" (left-aligned like the
+   notes, centred on round) that starts dictation; the other rows show the start of each note (1 to 3 lines, and
    optionally the date, as set on the phone).
 2. **Note window**: the clock strip above a `ScrollLayer` with the date and
    the note, and a black half circle on the right edge level with SELECT
