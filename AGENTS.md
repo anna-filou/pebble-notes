@@ -108,7 +108,7 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
    the emulator, white on the owner's watch; the SDK only colours its left
    column and crumbs.
 3. **Quick Launch**: when `launch_reason()` is `APP_LAUNCH_QUICK_LAUNCH`, the
-   app dictates a note, saves, syncs and exits.
+   app starts dictating a new note, then stays open on the list.
 4. **Storage**: each note in a slot of four `persist` keys (id = date, last
    change, rank = place in the list, then text; `KEY_FORMAT` 2 since 1.4,
    older notes are converted on load with rank = id), plus a list of recent

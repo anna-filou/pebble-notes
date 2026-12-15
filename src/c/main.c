@@ -172,10 +172,6 @@ static ActionMenuLevel *s_action_root;
 static int s_chosen_action;
 enum { ACTION_NONE, ACTION_APPEND, ACTION_TOP, ACTION_DELETE };
 
-static bool s_quick_launch;
-static bool s_exit_pending;
-static AppTimer *s_exit_timer;
-
 static void prv_request_sync(void);
 static void prv_show_message(const char *text);
 static void prv_notes_changed(void);
@@ -572,11 +568,6 @@ static int s_send_retries;
 static AppTimer *s_retry_timer;
 static AppTimer *s_reply_timer;
 
-static void prv_exit_now(void *data) {
-  s_exit_timer = NULL;
-  window_stack_pop_all(false);
-}
-
 static void prv_sync_finished(void) {
   s_sync_state = SYNC_IDLE;
   if (s_reply_timer) {
@@ -586,8 +577,6 @@ static void prv_sync_finished(void) {
   if (s_sync_again) {
     s_sync_again = false;
     prv_request_sync();
-  } else if (s_exit_pending) {
-    prv_exit_now(NULL);
   }
 }
 
@@ -935,13 +924,13 @@ static void prv_show_message(const char *text) {
 // ---------------------------------------------------------------------------
 
 // Saves dictated or typed text: a new note, or the end of the open one.
-// Returns NULL, or the error that was shown.
-static const char *prv_save_text(const char *text) {
+// Shows the error if there is one.
+static void prv_save_text(const char *text) {
   const char *error = s_dictating_new ? prv_add_note(text)
                                       : prv_append_note(s_note_id, text);
   if (error) {
     prv_show_message(error);
-    return error;
+    return;
   }
   prv_notes_changed();
   if (s_dictating_new) {
@@ -949,29 +938,12 @@ static const char *prv_save_text(const char *text) {
     menu_layer_set_selected_index(s_menu, (MenuIndex) { .section = 0, .row = 1 },
                                   MenuRowAlignCenter, false);
   }
-  return NULL;
-}
-
-// Opened by Quick Launch: leave once the note is saved and synced.
-static void prv_finish_quick_launch(bool saved, bool error_shown) {
-  if (!s_quick_launch) {
-    return;
-  }
-  s_quick_launch = false;
-  if (saved) {
-    s_exit_pending = true;
-    // Closes the app even if the phone never answers.
-    s_exit_timer = app_timer_register(4000, prv_exit_now, NULL);
-  } else if (error_shown) {
-    s_exit_timer = app_timer_register(2800, prv_exit_now, NULL);  // show the error
-  } else {
-    prv_exit_now(NULL);
-  }
 }
 
 static void prv_keyboard_done(const char *text) {
-  const char *error = text ? prv_save_text(text) : NULL;
-  prv_finish_quick_launch(text && !error, error != NULL);
+  if (text) {
+    prv_save_text(text);
+  }
 }
 
 // How many bytes the keypad may take: a whole note, or what is left of the
@@ -989,16 +961,13 @@ static void prv_dictation_done(DictationSession *session,
                                DictationSessionStatus status,
                                char *transcription, void *context) {
   if (status == DictationSessionStatusSuccess && transcription && transcription[0]) {
-    const char *error = prv_save_text(transcription);
-    prv_finish_quick_launch(!error, error != NULL);
+    prv_save_text(transcription);
     return;
   }
   // Dictation failed or was cancelled. On a touchscreen, offer the keypad.
   if (keyboard_available() && prv_room_for_text() > 0) {
     keyboard_open(prv_room_for_text(), prv_strip_create, prv_keyboard_done);
-    return;
   }
-  prv_finish_quick_launch(false, false);
 }
 
 static void prv_start_dictation(bool new_note) {
@@ -1327,8 +1296,8 @@ static void prv_init(void) {
   // Update the clock once a minute (not every second, to save battery).
   tick_timer_service_subscribe(MINUTE_UNIT, prv_tick_handler);
 
+  // Quick Launch opens straight into dictation; the app stays open after.
   if (launch_reason() == APP_LAUNCH_QUICK_LAUNCH) {
-    s_quick_launch = true;
     prv_start_dictation(true);
   }
 }

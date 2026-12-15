@@ -16,8 +16,8 @@ phone and read it on the watch.
   moves it without changing its date.
 - The time and date are always shown at the top of the screen.
 - **Quick Launch:** assign Notes++ to a long press of UP or DOWN in the
-  watch's Settings → Quick Launch. It then opens straight into dictation,
-  saves the note, syncs it and closes.
+  watch's Settings → Quick Launch. It then opens straight into dictation
+  and then shows the list with the new note.
 - Taps and swipes work on watches with a touch screen.
 
 ## Typing instead of dictating
