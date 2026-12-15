@@ -180,7 +180,7 @@ STORE-CHECKLIST.md       what the Pebble store needs
 
 - Based on [Notes+](https://apps.repebble.com) by Derek Pomery (version
   1.1.0), which added appending and a phone copy of the notes. Notes+ was
-  itself inspired by a Simple Notes app. Thank you, Derek.
+  itself inspired by an app called "Simple Notes". No author was listed but it's likely the one by ____.
 - The bell is Pebble's own notification icon, from
   [PebbleOS](https://github.com/coredevices/PebbleOS) (Apache 2.0). The
   smiling star is Pebble's confirmation animation, from Pebble's
@@ -189,8 +189,3 @@ STORE-CHECKLIST.md       what the Pebble store needs
 - Notes++ adds the clock strip, writing and editing notes on the phone with
   sync in both directions, timeline reminders, a touch keypad, and a stock
   Clay settings page.
-
-## Licence
-
-Not decided yet. Notes+ was published without a licence, so its author's
-permission is needed first.
