@@ -38,7 +38,9 @@ The touch sensor is only switched on while the keypad is showing.
 ## Your notes on the phone
 
 Open the app's settings in the Pebble phone app. All notes are in one text
-box, newest first, with a line of three dashes (`---`) between notes.
+box, newest first, with a line of three dashes (`---`) between notes. Each
+note starts with the date it was made, such as `2026-12-15 13:15`; that line
+is for reading only, and changing it changes nothing.
 
 - Edit or delete any note, or write a new one, then press **Save**. New
   notes go to the top; moving notes around in the box changes nothing.

@@ -12,11 +12,31 @@ function test(name, fn) {
 
 // --- The box's text ---------------------------------------------------------
 
-test('box text round trip', function() {
-  var notes = [{ text: 'One' }, { text: 'Two\nlines' }, { text: 'Three' }];
+// A note id: the time it was made, in the phone's time zone.
+function at(year, month, day, hour, minute) {
+  return new Date(year, month - 1, day, hour, minute, 7).getTime() / 1000;
+}
+
+test('box text round trip, with the date above each note', function() {
+  var notes = [{ id: at(2026, 12, 15, 13, 15), text: 'One' },
+               { id: at(2026, 12, 15, 5, 9), text: 'Two\nlines' },
+               { id: at(2026, 1, 2, 0, 0), text: 'Three' }];
   var text = rules.boxText(notes);
-  assert.strictEqual(text, 'One\n---\nTwo\nlines\n---\nThree');
+  assert.strictEqual(text, '2026-12-15 13:15\nOne\n---\n2026-12-15 05:09\nTwo\nlines\n' +
+                           '---\n2026-01-02 00:00\nThree');
   assert.deepStrictEqual(rules.parseBox(text), ['One', 'Two\nlines', 'Three']);
+});
+
+test('a date line is only dropped as the first line of a note', function() {
+  assert.deepStrictEqual(
+      rules.parseBox('\n 2026-12-15 13:15 \nA\n2026-12-15 13:15\n---\nB\n---\n2026-12-15 13:15'),
+      ['A\n2026-12-15 13:15', 'B']);
+});
+
+test('a changed date changes nothing', function() {
+  var before = rules.parseBox('2026-12-15 13:15\nA');
+  var after = rules.parseBox('1999-01-01 00:00\nA');
+  assert.deepStrictEqual(before, after);
 });
 
 test('parse drops empty notes and trims blank lines and spaces', function() {

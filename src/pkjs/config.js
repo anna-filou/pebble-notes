@@ -17,8 +17,8 @@ module.exports = [
     // line from ending with one word on its own; the text looks the same.
     defaultValue:
       '<span style="display: block; text-wrap: pretty">' +
-      'All your notes, newest first. A line with three dashes (---) ' +
-      'separates one note from the&nbsp;next.' +
+      'All your notes, newest first, each under the date it was made. ' +
+      'A line with three dashes (---) separates one note from the&nbsp;next.' +
       '</span>'
   },
   {

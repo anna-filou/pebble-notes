@@ -1000,8 +1000,9 @@ static void prv_open_note_actions(void) {
   ActionMenuConfig config = {
     .root_level = s_action_root,
     .colors = {
-      .background = GColorWhite,
-      .foreground = GColorBlack,
+      // The stock Pebble look: white text on black.
+      .background = GColorBlack,
+      .foreground = GColorWhite,
     },
     .align = ActionMenuAlignCenter,
     .did_close = prv_actions_closed,

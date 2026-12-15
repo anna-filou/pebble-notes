@@ -33,21 +33,44 @@ function fitToLimit(text) {
   return text;
 }
 
-// The settings box's text: the notes, newest first, with a "---" line
-// between each two.
+// When a note was made, as the first line of its text in the box: the
+// phone's local time, written "2026-12-15 13:15". Note ids are the time the
+// note was made, in seconds.
+var DATE_LINE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+
+function dateLine(id) {
+  var date = new Date(id * 1000);
+  function two(n) {
+    return (n < 10 ? '0' : '') + n;
+  }
+  return date.getFullYear() + '-' + two(date.getMonth() + 1) + '-' +
+         two(date.getDate()) + ' ' + two(date.getHours()) + ':' +
+         two(date.getMinutes());
+}
+
+// The settings box's text: the notes, newest first, each under the date it
+// was made, with a "---" line between each two.
 function boxText(notes) {
   return notes.map(function(note) {
-    return note.text;
+    return dateLine(note.id) + '\n' + note.text;
   }).join('\n' + SEPARATOR + '\n');
 }
 
 // Splits the box's text back into notes. A line holding only "---" separates
-// two notes. Blank lines and spaces at the start and end of a note are
+// two notes. A note's first line, if it is a date such as "2026-12-15 13:15",
+// is dropped: it is shown, not part of the note, and changing it changes
+// nothing. Blank lines and spaces at the start and end of a note are
 // dropped, and so are empty notes.
 function parseBox(text) {
   var notes = [];
   var lines = [];
   function finish() {
+    while (lines.length > 0 && lines[0].trim() === '') {
+      lines.shift();
+    }
+    if (lines.length > 0 && DATE_LINE.test(lines[0].trim())) {
+      lines.shift();
+    }
     var note = fitToLimit(lines.join('\n').trim()).trim();
     if (note.length > 0) {
       notes.push(note);
