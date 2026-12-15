@@ -91,7 +91,7 @@ test/when-test.c         - Tests for when.c: gcc -I src/c -o /tmp/when-test test
 resources/images/        - Launcher icon (25x25); action bar icons on a 17x16 canvas: Pebble's tick, and a note drawn to match;
                            reminder_icon.png: Pebble's 25x25 notification bell (PebbleOS Pebble_25x25_Generic_notification.svg,
                            rendered 1:1 and made black on transparent); confirm_sequence.pdc: Pebble's confirmation
-                           animation (pdc-sequence example, MIT), played on "Reminder set"
+                           animation (pdc-sequence example, MIT), played on "Reminder set" (green)
 design/icons/candidates/ - Launcher icon candidates and the scripts that draw them
 screenshots/             - README screenshots (emery, clock set to 10:30)
 notes/                   - The owner's preferences and parked ideas
@@ -145,8 +145,10 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
 8. **Reminders** (2.0): new text from dictation or the keypad goes through
    `when_find` (rules at the top of `when.c` and in the README) if the
    `REMINDERS` setting allows (0 never, 1 Quick Launch only, 2 everywhere).
-   A match opens `reminder_screen.c`: SELECT sends `CMD_REMIND` (9) with
-   `REMIND_AT` as local "YYYY-MM-DD HH:MM"; the phone calls
+   A match opens `reminder_screen.c` ("Create reminder?", when, title; no
+   clock strip, so the only time shown is the reminder's; larger type on
+   emery and gabbro, where the screen has room): SELECT sends `CMD_REMIND`
+   (9) with `REMIND_AT` as local "YYYY-MM-DD HH:MM"; the phone calls
    `Pebble.insertTimelinePin` (a local pin with one reminder at the same
    time) and answers `CMD_REMINDED` (10, `COUNT`: 0 failed, 1 made, 2 not
    allowed). No connection, a failure, no permission or no answer within
@@ -215,8 +217,21 @@ here and copy the section to the other repos.
 - Action bar icons: the "App Assets" page (see notes/preferences.md).
 - System animations (the smiling star on "Done", sent, deleted, alarm...):
   the `pdc-sequence` example, github.com/pebble-examples/pdc-sequence (MIT).
-  Add a `.pdc` as a `raw` resource and play it with
-  `gdraw_command_sequence_*`. They are black on white.
+  They are the same files as the watch's own (PebbleOS
+  `pebble/resources/normal/snowy/images/animated_pdcs/`): vector frames, not
+  GIFs. Add a `.pdc` as a `raw` resource and play it with
+  `gdraw_command_sequence_*`. They are black lines with a white fill.
+- To look like the watch's own result screens ("Alarm Deleted", "Snooze
+  delay set"): show the animation on a coloured background (the system uses
+  green for confirmations; Notes++ uses the lighter `GColorScreaminGreen` for
+  contrast; white on black-and-white watches), with the text in
+  `FONT_KEY_GOTHIC_28` on emery and gabbro and `FONT_KEY_GOTHIC_24_BOLD`
+  elsewhere, and the 80x80 box 42 px from the top on emery. The sparkles fly
+  up to 15 px above and 26 px right of the 80x80 box, so draw the frames in a
+  layer larger than the box, or they are cut off. The system's layout is in
+  PebbleOS `pebble/src/ui/dialogs/simple_dialog.c` and
+  `pebble/src/shell/system_theme_style.c`; its screens are in
+  `pebble/tests/unit/support/test_images/test_simple_dialog__*`.
 - The watch's own icons (bell, alarm clock, timeline icons) are SVGs in
   github.com/coredevices/PebbleOS, `pebble/resources/normal/base/images/`
   (Apache 2.0). The 25x25 ones are drawn on a pixel grid: rendered 1:1 in a

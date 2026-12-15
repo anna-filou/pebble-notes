@@ -6,10 +6,9 @@
 #define TITLE_BYTES 200
 
 static Window *s_window;
-static Layer *s_strip;
 static BitmapLayer *s_icon_layer;  // a bell, as on notifications
 static GBitmap *s_icon;
-static TextLayer *s_label;   // "Reminder"
+static TextLayer *s_label;   // "Create reminder?"
 static TextLayer *s_when;    // "Today 20:00"
 static TextLayer *s_title;   // "Take pills"
 static ActionBarLayer *s_action_bar;
@@ -19,7 +18,6 @@ static GBitmap *s_icon_note;
 static WhenTime s_at;
 static char s_when_text[40];
 static char s_title_text[TITLE_BYTES];
-static ReminderStripMaker s_make_strip;
 static ReminderChoiceHandler s_done;
 
 static const char *const s_weekdays[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
@@ -95,16 +93,12 @@ static void prv_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   const GRect bounds = layer_get_bounds(root);
 
-  s_strip = s_make_strip(root);
-  const int strip_height = layer_get_frame(s_strip).size.h;
-#if !defined(PBL_ROUND)
-  // Like the stock status bar, the strip stops where the action bar starts.
-  layer_set_frame(s_strip, GRect(0, 0, bounds.size.w - ACTION_BAR_WIDTH, strip_height));
-#endif
-
+  // Larger type on the large screens (emery, gabbro); on the others it
+  // would leave room for a word or two of the title.
+  const bool large = bounds.size.h >= 200;
   const int width = bounds.size.w - ACTION_BAR_WIDTH - 2 * TEXT_LEFT;
 
-  int y = strip_height + PBL_IF_ROUND_ELSE(4, 8);
+  int y = PBL_IF_ROUND_ELSE(16, 10);
   // The bell: Pebble's own notification icon (25 x 25, as on the timeline).
   s_icon = gbitmap_create_with_resource(RESOURCE_ID_REMINDER_ICON);
   const GSize icon_size = gbitmap_get_bounds(s_icon).size;
@@ -114,19 +108,28 @@ static void prv_load(Window *window) {
   bitmap_layer_set_compositing_mode(s_icon_layer, GCompOpSet);
   layer_add_child(root, bitmap_layer_get_layer(s_icon_layer));
   y += icon_size.h + 2;
-  // "Reminder": secondary, so smaller and regular weight.
-  s_label = prv_text(root, GRect(TEXT_LEFT, y, width, 22), FONT_KEY_GOTHIC_18, "Reminder");
-  y += 20;
+  // "Create reminder?": secondary, so smaller and regular weight.
+  const int label_height = large ? 24 : 18;
+  // On rectangular screens it may run up to the action bar, or it doesn't
+  // fit on the small ones.
+  const int label_width = PBL_IF_ROUND_ELSE(width, bounds.size.w - ACTION_BAR_WIDTH - TEXT_LEFT);
+  s_label = prv_text(root, GRect(TEXT_LEFT, y, label_width, label_height + 6),
+                     large ? FONT_KEY_GOTHIC_24 : FONT_KEY_GOTHIC_18, "Create reminder?");
+  y += label_height + 2;
   // When: what to check, so bold.
   prv_format_when();
-  s_when = prv_text(root, GRect(TEXT_LEFT, y, width, 56), FONT_KEY_GOTHIC_24_BOLD,
-                    s_when_text);
+  s_when = prv_text(root, GRect(TEXT_LEFT, y, width, large ? 66 : 56),
+                    large ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_24_BOLD, s_when_text);
   text_layer_set_overflow_mode(s_when, GTextOverflowModeWordWrap);
   y += text_layer_get_content_size(s_when).h + 6;
   // The title, as dictated.
   s_title = prv_text(root, GRect(TEXT_LEFT, y, width, bounds.size.h - y - 4),
-                     FONT_KEY_GOTHIC_24, s_title_text);
+                     large ? FONT_KEY_GOTHIC_28 : FONT_KEY_GOTHIC_24, s_title_text);
   text_layer_set_overflow_mode(s_title, GTextOverflowModeTrailingEllipsis);
+#if defined(PBL_ROUND)
+  // Lines follow the round edge, so none starts outside the screen.
+  text_layer_enable_screen_text_flow_and_paging(s_title, 4);
+#endif
 
   s_icon_check = gbitmap_create_with_resource(RESOURCE_ID_ICON_CHECK);
   s_icon_note = gbitmap_create_with_resource(RESOURCE_ID_ICON_NOTE);
@@ -146,21 +149,17 @@ static void prv_unload(Window *window) {
   text_layer_destroy(s_label);
   text_layer_destroy(s_when);
   text_layer_destroy(s_title);
-  layer_destroy(s_strip);
-  s_strip = NULL;
   window_destroy(window);
   s_window = NULL;
 }
 
-void reminder_screen_open(WhenTime at, const char *title, ReminderStripMaker make_strip,
-                          ReminderChoiceHandler done) {
+void reminder_screen_open(WhenTime at, const char *title, ReminderChoiceHandler done) {
   if (s_window) {
     return;
   }
   s_at = at;
   strncpy(s_title_text, title, sizeof(s_title_text) - 1);
   s_title_text[sizeof(s_title_text) - 1] = '\0';
-  s_make_strip = make_strip;
   s_done = done;
   s_window = window_create();
   window_set_window_handlers(s_window, (WindowHandlers) {
@@ -168,10 +167,4 @@ void reminder_screen_open(WhenTime at, const char *title, ReminderStripMaker mak
     .unload = prv_unload,
   });
   window_stack_push(s_window, true);
-}
-
-void reminder_screen_minute_tick(void) {
-  if (s_strip) {
-    layer_mark_dirty(s_strip);
-  }
 }

@@ -24,11 +24,12 @@ becomes a timeline reminder instead.
 ## Reminders
 
 If a new note has a time in it, such as "Take pills at 8pm", the watch
-offers to make it a reminder instead. Under a bell, it shows when, and the
-text without the time words ("Take pills"):
+offers to make it a reminder instead. Under a bell, it asks "Create
+reminder?" and shows when, and the text without the time words ("Take
+pills"):
 
 - SELECT sets the reminder: a pin on the timeline at that time, and one buzz
-  when it comes. Pebble's smiling star confirms it. How it buzzes is up to the watch's notification settings,
+  when it comes. Pebble's smiling star confirms it, on green. How it buzzes is up to the watch's notification settings,
   as for every timeline reminder.
 - DOWN saves the text as a note instead.
 - BACK discards it.

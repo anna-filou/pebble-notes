@@ -922,7 +922,6 @@ static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
     layer_mark_dirty(s_note_strip);
   }
   keyboard_minute_tick();
-  reminder_screen_minute_tick();
 }
 
 // ---------------------------------------------------------------------------
@@ -934,9 +933,11 @@ static TextLayer *s_message_layer;
 static AppTimer *s_message_timer;
 static char s_message_text[64];
 
-// A success ("Reminder set") also plays Pebble's confirmation animation, a
-// tick drawn in black on white (confirm_sequence.pdc, from Pebble's
-// pdc-sequence example). Problems stay white text on black.
+// A success ("Reminder set") looks like the watch's own confirmations: a
+// green screen (lighter than the system's, for contrast) and Pebble's
+// confirmation animation, a smiling star (confirm_sequence.pdc, from Pebble's
+// pdc-sequence example; the same file as in PebbleOS). Problems stay white
+// text on black.
 #define ANIMATION_FRAME_MS 33
 static bool s_message_success;
 static GDrawCommandSequence *s_message_sequence;
@@ -954,11 +955,13 @@ static void prv_message_next_frame(void *data) {
   }
 }
 
+static GPoint s_message_origin;  // where the animation's 80 x 80 box sits
+
 static void prv_message_animation_update(Layer *layer, GContext *ctx) {
   GDrawCommandFrame *frame =
       gdraw_command_sequence_get_frame_by_index(s_message_sequence, s_message_frame);
   if (frame) {
-    gdraw_command_frame_draw(ctx, s_message_sequence, frame, GPointZero);
+    gdraw_command_frame_draw(ctx, s_message_sequence, frame, s_message_origin);
   }
 }
 
@@ -973,23 +976,30 @@ static void prv_message_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   const GRect bounds = layer_get_bounds(root);
   int text_top = bounds.size.h / 2 - 45;
+  // As on the watch's own dialogs: GOTHIC_28 on the large screens (emery,
+  // gabbro), GOTHIC_24_BOLD on the others.
+  const bool large = bounds.size.h >= 200;
+  const char *font = large && s_message_success ? FONT_KEY_GOTHIC_28 : FONT_KEY_GOTHIC_24_BOLD;
   if (s_message_success) {
     s_message_sequence = gdraw_command_sequence_create_with_resource(RESOURCE_ID_CONFIRM_SEQUENCE);
     const GSize size = gdraw_command_sequence_get_bounds_size(s_message_sequence);
-    // The tick and one line of text, centred together.
-    const int top = (bounds.size.h - size.h - 34) / 2;
-    s_message_animation = layer_create(
-        GRect((bounds.size.w - size.w) / 2, top, size.w, size.h));
+    // The star and one line of text, centred together.
+    // The watch's own dialogs put the icon 42 px from the top on large screens.
+    const int top = large ? PBL_IF_ROUND_ELSE(48, 42) : (bounds.size.h - size.h - 34) / 2;
+    // The sparkles fly up to 15 px above and 26 px right of the 80 x 80 box,
+    // so the layer covers the whole window and the box is placed inside it.
+    s_message_origin = GPoint((bounds.size.w - size.w) / 2, top);
+    s_message_animation = layer_create(bounds);
     layer_set_update_proc(s_message_animation, prv_message_animation_update);
     layer_add_child(root, s_message_animation);
     s_message_frame = 0;
     s_message_frame_timer = app_timer_register(ANIMATION_FRAME_MS, prv_message_next_frame, NULL);
-    text_top = top + size.h;
+    text_top = top + size.h + (large ? 12 : 0);
   }
   s_message_layer = text_layer_create(
       GRect(TEXT_LEFT, text_top, bounds.size.w - 2 * TEXT_LEFT, 100));
   text_layer_set_text(s_message_layer, s_message_text);
-  text_layer_set_font(s_message_layer, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
+  text_layer_set_font(s_message_layer, fonts_get_system_font(font));
   text_layer_set_text_alignment(s_message_layer, GTextAlignmentCenter);
   text_layer_set_background_color(s_message_layer, GColorClear);
   text_layer_set_text_color(s_message_layer, s_message_success ? GColorBlack : GColorWhite);
@@ -1026,7 +1036,10 @@ static void prv_open_message(const char *text, bool success) {
   strncpy(s_message_text, text, sizeof(s_message_text) - 1);
   s_message_text[sizeof(s_message_text) - 1] = '\0';
   s_message_window = window_create();
-  window_set_background_color(s_message_window, success ? GColorWhite : GColorBlack);
+  // Green, as on the watch's own confirmations (white on black-and-white watches).
+  window_set_background_color(s_message_window,
+                              success ? PBL_IF_COLOR_ELSE(GColorScreaminGreen, GColorWhite)
+                                      : GColorBlack);
   window_set_window_handlers(s_message_window, (WindowHandlers) {
     .load = prv_message_load,
     .unload = prv_message_unload,
@@ -1210,7 +1223,7 @@ static void prv_new_text(const char *text) {
                   sizeof(s_remind_title))) {
       strncpy(s_remind_text, text, sizeof(s_remind_text) - 1);
       s_remind_text[sizeof(s_remind_text) - 1] = '\0';
-      reminder_screen_open(s_remind_at, s_remind_title, prv_strip_create, prv_reminder_chosen);
+      reminder_screen_open(s_remind_at, s_remind_title, prv_reminder_chosen);
       return;
     }
   }
