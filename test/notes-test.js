@@ -1,0 +1,186 @@
+// Tests for src/pkjs/notes.js: the settings box's text, edit detection and
+// merging. Run with: node test/notes-test.js
+var assert = require('assert');
+var rules = require('../src/pkjs/notes');
+
+var passed = 0;
+function test(name, fn) {
+  fn();
+  passed++;
+  console.log('ok  ' + name);
+}
+
+// --- The box's text ---------------------------------------------------------
+
+test('box text round trip', function() {
+  var notes = [{ text: 'One' }, { text: 'Two\nlines' }, { text: 'Three' }];
+  var text = rules.boxText(notes);
+  assert.strictEqual(text, 'One\n---\nTwo\nlines\n---\nThree');
+  assert.deepStrictEqual(rules.parseBox(text), ['One', 'Two\nlines', 'Three']);
+});
+
+test('parse drops empty notes and trims blank lines and spaces', function() {
+  assert.deepStrictEqual(
+      rules.parseBox('\n  A  \n\n---\n\n---\n---\nB\n\n  ---  \r\nC\r\n'),
+      ['A', 'B', 'C']);
+});
+
+test('dashes inside a line are text, not a separator', function() {
+  assert.deepStrictEqual(rules.parseBox('a --- b\n----\nc'), ['a --- b\n----\nc']);
+});
+
+test('long notes are cut to 1000 bytes without splitting characters', function() {
+  var long = new Array(600).join('é');  // 599 x 2 bytes
+  var note = rules.parseBox(long)[0];
+  assert.ok(rules.byteLength(note) <= 1000);
+  assert.strictEqual(note.length, 500);
+  var emoji = new Array(300).join('😀');  // 299 x 4 bytes
+  var cut = rules.parseBox(emoji)[0];
+  assert.strictEqual(cut.length % 2, 0);
+  assert.ok(rules.byteLength(cut) <= 1000);
+});
+
+// --- Edit detection ---------------------------------------------------------
+
+test('nothing changed', function() {
+  var d = rules.diffNotes(['a', 'b'], ['a', 'b']);
+  assert.deepStrictEqual(d, { edits: [], deleted: [], added: [] });
+});
+
+test('new notes above an edited note', function() {
+  var d = rules.diffNotes(
+      ['Buy oat milk and bread on the way home'],
+      ['Call the dentist about Thursday', 'Ideas for the garden',
+       'Buy oat milk and bread on the way home, and coffee']);
+  assert.deepStrictEqual(d.edits, [[0, 2]]);
+  assert.deepStrictEqual(d.deleted, []);
+  assert.deepStrictEqual(d.added, [0, 1]);
+});
+
+test('a deleted note and a new unrelated note are not an edit', function() {
+  var d = rules.diffNotes(['Keep', 'Old shopping list', 'Keep too'],
+                          ['Keep', 'Phone the bank', 'Keep too']);
+  assert.deepStrictEqual(d.edits, []);
+  assert.deepStrictEqual(d.deleted, [1]);
+  assert.deepStrictEqual(d.added, [1]);
+});
+
+test('typo fix and deletion elsewhere', function() {
+  var d = rules.diffNotes(['Meeting with Sam at 3', 'Pick up parcel', 'Gym'],
+                          ['Meeting with Sam at 4', 'Gym']);
+  assert.deepStrictEqual(d.edits, [[0, 0]]);
+  assert.deepStrictEqual(d.deleted, [1]);
+  assert.deepStrictEqual(d.added, []);
+});
+
+test('everything deleted', function() {
+  var d = rules.diffNotes(['a', 'b'], []);
+  assert.deepStrictEqual(d.deleted, [0, 1]);
+});
+
+// --- Merging ----------------------------------------------------------------
+
+function freshState() {
+  return { notes: {}, deleted: {}, lastSync: 0, installId: 7, shown: [] };
+}
+
+test('first sync: the watch notes are copied to the phone', function() {
+  var s = freshState();
+  var out = rules.merge(s, { installId: 7, notes: [{ id: 100, changed: 100, text: 'A' }], deleted: [] });
+  assert.deepStrictEqual(out, { put: [], remove: [] });
+  assert.strictEqual(s.notes[100].text, 'A');
+  assert.strictEqual(s.notes[100].onWatch, true);
+});
+
+test('a note made on the phone is sent to the watch', function() {
+  var s = freshState();
+  s.notes[200] = { id: 200, changed: 200, text: 'P', onWatch: false };
+  var out = rules.merge(s, { installId: 7, notes: [], deleted: [] });
+  assert.strictEqual(out.put.length, 1);
+  assert.strictEqual(s.notes[200].text, 'P');
+});
+
+test('later change wins: phone edit beats older watch version', function() {
+  var s = freshState();
+  s.notes[100] = { id: 100, changed: 300, text: 'phone', onWatch: true };
+  var out = rules.merge(s, { installId: 7, notes: [{ id: 100, changed: 200, text: 'watch' }], deleted: [] });
+  assert.strictEqual(s.notes[100].text, 'phone');
+  assert.strictEqual(out.put[0].text, 'phone');
+});
+
+test('later change wins: watch append beats older phone edit', function() {
+  var s = freshState();
+  s.notes[100] = { id: 100, changed: 300, text: 'phone', onWatch: true };
+  var out = rules.merge(s, { installId: 7, notes: [{ id: 100, changed: 400, text: 'watch' }], deleted: [] });
+  assert.strictEqual(s.notes[100].text, 'watch');
+  assert.strictEqual(out.put.length, 0);
+});
+
+test('deleted on the phone: removed from the watch', function() {
+  var s = freshState();
+  s.deleted[100] = 500;
+  var out = rules.merge(s, { installId: 7, notes: [{ id: 100, changed: 200, text: 'A' }], deleted: [] });
+  assert.deepStrictEqual(out.remove, [{ id: 100, when: 500 }]);
+  assert.strictEqual(s.notes[100], undefined);
+});
+
+test('deleted on the phone, but edited on the watch later: kept', function() {
+  var s = freshState();
+  s.deleted[100] = 500;
+  var out = rules.merge(s, { installId: 7, notes: [{ id: 100, changed: 600, text: 'A2' }], deleted: [] });
+  assert.strictEqual(out.remove.length, 0);
+  assert.strictEqual(s.notes[100].text, 'A2');
+  assert.strictEqual(s.deleted[100], undefined);
+});
+
+test('deleted on the watch: deleted on the phone', function() {
+  var s = freshState();
+  s.notes[100] = { id: 100, changed: 200, text: 'A', onWatch: true };
+  rules.merge(s, { installId: 7, notes: [], deleted: [{ id: 100, when: 300 }] });
+  assert.strictEqual(s.notes[100], undefined);
+  assert.strictEqual(s.deleted[100], 300);
+});
+
+test('deleted on the watch, edited on the phone later: sent back', function() {
+  var s = freshState();
+  s.notes[100] = { id: 100, changed: 400, text: 'A2', onWatch: true };
+  var out = rules.merge(s, { installId: 7, notes: [], deleted: [{ id: 100, when: 300 }] });
+  assert.strictEqual(s.notes[100].text, 'A2');
+  assert.strictEqual(out.put.length, 1);
+});
+
+test('gone from the watch without a record: deleted unless edited since last sync', function() {
+  var s = freshState();
+  s.lastSync = 1000;
+  s.notes[100] = { id: 100, changed: 500, text: 'old', onWatch: true };
+  s.notes[101] = { id: 101, changed: 1500, text: 'edited since', onWatch: true };
+  var out = rules.merge(s, { installId: 7, notes: [], deleted: [] });
+  assert.strictEqual(s.notes[100], undefined);
+  assert.strictEqual(s.notes[101].text, 'edited since');
+  assert.strictEqual(out.put.length, 1);
+});
+
+test('reinstalled watch app (new install id): phone notes are all sent, none deleted', function() {
+  var s = freshState();
+  s.notes[100] = { id: 100, changed: 500, text: 'A', onWatch: true };
+  s.notes[101] = { id: 101, changed: 600, text: 'B', onWatch: true };
+  var out = rules.merge(s, { installId: 8, notes: [], deleted: [] });
+  assert.strictEqual(Object.keys(s.notes).length, 2);
+  assert.strictEqual(out.put.length, 2);
+  assert.strictEqual(s.installId, 8);
+});
+
+test('merging twice changes nothing more', function() {
+  var s = freshState();
+  s.notes[200] = { id: 200, changed: 200, text: 'P', onWatch: false };
+  s.deleted[150] = 400;
+  var snapshot = { installId: 7, notes: [{ id: 100, changed: 100, text: 'A' }, { id: 150, changed: 100, text: 'gone' }], deleted: [] };
+  rules.merge(s, snapshot);
+  // The watch applies the changes; its next list:
+  var after = { installId: 7, notes: [{ id: 200, changed: 200, text: 'P' }, { id: 100, changed: 100, text: 'A' }], deleted: [] };
+  var out = rules.merge(s, after);
+  assert.deepStrictEqual(out, { put: [], remove: [] });
+  assert.deepStrictEqual(Object.keys(s.notes).sort(), ['100', '200']);
+});
+
+console.log(passed + ' tests passed');

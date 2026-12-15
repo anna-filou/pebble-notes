@@ -1,734 +1,1125 @@
-// Notes+ : voice notes with append, and a phone-side copy shown on the settings page.
+// Notes++ - voice notes on the watch, kept in step with the phone.
+//
+// The main screen lists the notes, newest first, under a strip that shows the
+// time and the date. "+ New note" starts dictation. Opening a note shows it in
+// full; SELECT on it offers "Append (dictate)" and "Delete".
+//
+// Notes can also be written, edited and deleted on the phone, in the app's
+// settings page. The watch keeps its own copy of every note, so it works with
+// the phone out of range; the two sides catch up whenever the app is open
+// and the phone is connected. How that works is described at "Syncing with
+// the phone" below and at the top of src/pkjs/index.js.
+//
+// Based on Notes+ by Derek Pomery.
+
 #include <pebble.h>
 
 // ---------------------------------------------------------------------------
-// Limits & storage layout
+// Limits (MAX_TEXT_BYTES must match the phone code in src/pkjs/index.js)
 // ---------------------------------------------------------------------------
-// Pebble persistent storage is small (~4 KB per app) and each key holds at
-// most 256 bytes, so each note is split across up to CHUNKS_PER_NOTE keys.
-#define MAX_NOTES        30
-#define MAX_TEXT_LEN     1000
-#define CHUNK_SIZE       PERSIST_DATA_MAX_LENGTH   // 256
-#define CHUNKS_PER_NOTE  4                         // 4 * 256 >= 4 + MAX_TEXT_LEN
-#define STORAGE_BUDGET   3500                      // stay safely under the app's quota
-#define KEY_COUNT        1
-#define KEY_NOTE_BASE    100
-#define DICTATION_BUF    512
-#define APPEND_SEPARATOR "\n"
 
-enum { CMD_READY = 1, CMD_BEGIN = 2, CMD_NOTE = 3, CMD_END = 4 };
-enum { MODE_NEW, MODE_APPEND };
-enum { PENDING_NONE, PENDING_APPEND, PENDING_DELETE };
+#define MAX_NOTES 100          // most notes the watch can hold
+#define MAX_TEXT_BYTES 1000    // longest note, in bytes (1000 plain letters)
+
+// How much note text the watch keeps, in bytes. Pebble Time 2, Pebble 2 Duo
+// and Pebble Round 2 give each app 1 MB of storage; older watches give 4 KB,
+// so there the limits are the ones Notes+ used. The large limit is set by the
+// watch's working memory, not its storage: every note is held in memory while
+// the app runs.
+#define LARGE_STORAGE_TEXT_BUDGET 20000
+#define SMALL_STORAGE_TEXT_BUDGET 3000
+#define SMALL_STORAGE_MAX_NOTES 30
+
+// ---------------------------------------------------------------------------
+// Storage layout
+// ---------------------------------------------------------------------------
+//
+// Each stored value holds at most 256 bytes, so a note is split across up to
+// four values ("chunks"). A note lives in a numbered slot; slot N uses keys
+// 100 + 4N to 100 + 4N + 3. The chunks hold, in order: the note's id (4
+// bytes), the time it was last changed (4 bytes), then its text.
+
+#define CHUNK_SIZE PERSIST_DATA_MAX_LENGTH
+#define CHUNKS_PER_NOTE 4      // 4 x 256 bytes is enough for 8 + 1000
+#define NOTE_HEADER_BYTES 8
+#define KEY_DELETED 2          // notes deleted here that the phone hasn't seen yet
+#define KEY_INSTALL_ID 3       // a random number, made the first time the app runs
+#define KEY_NOTE_BASE 100
+
+#define MAX_DELETED 30         // deletions remembered until the phone has them
+
+#define DICTATION_BUFFER 512
+#define APPEND_SEPARATOR "\n"  // appended text starts on a new line
+
+// ---------------------------------------------------------------------------
+// Layout
+// ---------------------------------------------------------------------------
+
+// The strip at the top of every screen, with the time and the date. The time
+// uses the 24-point bold system font and the date the 24-point regular one,
+// as in 3 Tasks. In both, digits and capitals are 14 pixels tall and start 10
+// pixels below the top of their text box.
+#define STRIP_HEIGHT PBL_IF_ROUND_ELSE(42, 28)
+#define STRIP_TEXT_BOX_HEIGHT 30
+#define STRIP_DIGIT_HEIGHT 14
+#define STRIP_DIGIT_TOP 10
+#define TIME_DATE_GAP 6        // space between the time and the date's slash
+
+// Left edge of text. The stock menu starts its text 11 pixels in; the clock
+// and the note screen use the same edge. Round screens centre their text.
+#define TEXT_LEFT PBL_IF_ROUND_ELSE(22, 10)
+
+// ---------------------------------------------------------------------------
+// Messages between the watch and the phone (must match src/pkjs/index.js)
+// ---------------------------------------------------------------------------
+
+enum {
+  CMD_HELLO = 1,    // phone -> watch: the phone is ready; send your notes
+  CMD_BEGIN = 2,    // watch -> phone: the watch's notes follow
+  CMD_NOTE = 3,     // watch -> phone: one note
+  CMD_DELETED = 4,  // watch -> phone: a note deleted on the watch
+  CMD_END = 5,      // watch -> phone: that was all
+  CMD_PUT = 6,      // phone -> watch: add this note, or replace it
+  CMD_REMOVE = 7,   // phone -> watch: delete this note
+  CMD_DONE = 8,     // phone -> watch: no more changes; we are in step
+};
+
+#define INBOX_SIZE 1200        // fits one full note and its details
+#define OUTBOX_SIZE 1200
+#define SEND_RETRIES 5
+#define REPLY_TIMEOUT_MS 10000 // give up waiting for the phone after this
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
 
 typedef struct {
-  int32_t ts;     // creation time (also the note's id on the phone)
+  uint32_t id;       // when the note was created; also its name on the phone
+  uint32_t changed;  // when it was last changed, on either side
+  int slot;          // where it is stored
   char *text;
 } Note;
 
+typedef struct {
+  uint32_t id;
+  uint32_t when;
+} Deleted;
 
-// ---------------------------------------------------------------------------
-// Localisation: language follows the watch's system language.
-// To add a language: add a string array below and a check in pick_language().
-// ---------------------------------------------------------------------------
-typedef enum {
-  S_NEW_NOTE, S_DICTATE, S_NO_NOTES, S_APPEND, S_DELETE, S_YES_DELETE,
-  S_TOO_MANY, S_STORAGE_FULL, S_OUT_OF_MEMORY, S_SAVE_FAILED,
-  S_NOT_FOUND, S_TOO_LONG, S_NO_DICTATION, S_COUNT
-} StrId;
-
-static const char *const STR_EN[S_COUNT] = {
-  [S_NEW_NOTE]      = "+ New note",
-  [S_DICTATE]       = "Dictate",
-  [S_NO_NOTES]      = "No notes yet",
-  [S_APPEND]        = "Append (dictate)",
-  [S_DELETE]        = "Delete",
-  [S_YES_DELETE]    = "Yes, delete",
-  [S_TOO_MANY]      = "Too many notes.\nDelete one first.",
-  [S_STORAGE_FULL]  = "Watch storage full.\nDelete a note first.",
-  [S_OUT_OF_MEMORY] = "Out of memory.",
-  [S_SAVE_FAILED]   = "Couldn't save fully.\nStorage may be full.",
-  [S_NOT_FOUND]     = "Note not found.",
-  [S_TOO_LONG]      = "Note is too long\nto append to.",
-  [S_NO_DICTATION]  = "Dictation not\navailable.",
-};
-
-static const char *const STR_FR[S_COUNT] = {
-  [S_NEW_NOTE]      = "+ Nouvelle note",
-  [S_DICTATE]       = "Dicter",
-  [S_NO_NOTES]      = "Aucune note",
-  [S_APPEND]        = "Compléter (dicter)",
-  [S_DELETE]        = "Supprimer",
-  [S_YES_DELETE]    = "Oui, supprimer",
-  [S_TOO_MANY]      = "Trop de notes.\nSupprimez-en une.",
-  [S_STORAGE_FULL]  = "Stockage plein.\nSupprimez une note.",
-  [S_OUT_OF_MEMORY] = "Mémoire insuffisante.",
-  [S_SAVE_FAILED]   = "Sauvegarde incomplète.\nStockage plein ?",
-  [S_NOT_FOUND]     = "Note introuvable.",
-  [S_TOO_LONG]      = "Note trop longue\npour la compléter.",
-  [S_NO_DICTATION]  = "Dictée non\ndisponible.",
-};
-
-
-static const char *const STR_DE[S_COUNT] = {
-  [S_NEW_NOTE]      = "+ Neue Notiz",
-  [S_DICTATE]       = "Diktieren",
-  [S_NO_NOTES]      = "Noch keine Notizen",
-  [S_APPEND]        = "Ergänzen (diktieren)",
-  [S_DELETE]        = "Löschen",
-  [S_YES_DELETE]    = "Ja, löschen",
-  [S_TOO_MANY]      = "Zu viele Notizen.\nBitte eine löschen.",
-  [S_STORAGE_FULL]  = "Speicher voll.\nBitte Notiz löschen.",
-  [S_OUT_OF_MEMORY] = "Zu wenig Arbeitsspeicher.",
-  [S_SAVE_FAILED]   = "Nicht vollständig\ngespeichert.",
-  [S_NOT_FOUND]     = "Notiz nicht gefunden.",
-  [S_TOO_LONG]      = "Notiz zu lang\nzum Ergänzen.",
-  [S_NO_DICTATION]  = "Diktieren nicht\nverfügbar.",
-};
-
-static const char *const STR_ES[S_COUNT] = {
-  [S_NEW_NOTE]      = "+ Nueva nota",
-  [S_DICTATE]       = "Dictar",
-  [S_NO_NOTES]      = "Sin notas",
-  [S_APPEND]        = "Añadir (dictar)",
-  [S_DELETE]        = "Eliminar",
-  [S_YES_DELETE]    = "Sí, eliminar",
-  [S_TOO_MANY]      = "Demasiadas notas.\nElimina una.",
-  [S_STORAGE_FULL]  = "Almacenamiento lleno.\nElimina una nota.",
-  [S_OUT_OF_MEMORY] = "Memoria insuficiente.",
-  [S_SAVE_FAILED]   = "Guardado incompleto.\n¿Almacenamiento lleno?",
-  [S_NOT_FOUND]     = "Nota no encontrada.",
-  [S_TOO_LONG]      = "Nota demasiado larga\npara añadir.",
-  [S_NO_DICTATION]  = "Dictado no\ndisponible.",
-};
-
-static const char *const STR_IT[S_COUNT] = {
-  [S_NEW_NOTE]      = "+ Nuova nota",
-  [S_DICTATE]       = "Detta",
-  [S_NO_NOTES]      = "Nessuna nota",
-  [S_APPEND]        = "Aggiungi (detta)",
-  [S_DELETE]        = "Elimina",
-  [S_YES_DELETE]    = "Sì, elimina",
-  [S_TOO_MANY]      = "Troppe note.\nEliminane una.",
-  [S_STORAGE_FULL]  = "Archivio pieno.\nElimina una nota.",
-  [S_OUT_OF_MEMORY] = "Memoria insufficiente.",
-  [S_SAVE_FAILED]   = "Salvataggio incompleto.\nArchivio pieno?",
-  [S_NOT_FOUND]     = "Nota non trovata.",
-  [S_TOO_LONG]      = "Nota troppo lunga\nper aggiungere.",
-  [S_NO_DICTATION]  = "Dettatura non\ndisponibile.",
-};
-
-static const char *const STR_PT[S_COUNT] = {
-  [S_NEW_NOTE]      = "+ Nova nota",
-  [S_DICTATE]       = "Ditar",
-  [S_NO_NOTES]      = "Nenhuma nota",
-  [S_APPEND]        = "Acrescentar (ditar)",
-  [S_DELETE]        = "Apagar",
-  [S_YES_DELETE]    = "Sim, apagar",
-  [S_TOO_MANY]      = "Notas demais.\nApague uma.",
-  [S_STORAGE_FULL]  = "Armazenamento cheio.\nApague uma nota.",
-  [S_OUT_OF_MEMORY] = "Memória insuficiente.",
-  [S_SAVE_FAILED]   = "Gravação incompleta.\nArmazenamento cheio?",
-  [S_NOT_FOUND]     = "Nota não encontrada.",
-  [S_TOO_LONG]      = "Nota longa demais\npara acrescentar.",
-  [S_NO_DICTATION]  = "Ditado\nindisponível.",
-};
-
-static const char *const *s_strings = STR_EN;
-#define TR(id) (s_strings[(id)])
-
-static void pick_language(void) {
-  setlocale(LC_ALL, "");                 // month names etc. in strftime follow the watch
-  const char *loc = i18n_get_system_locale();
-  if (!loc) return;
-  if      (strncmp(loc, "fr", 2) == 0) s_strings = STR_FR;
-  else if (strncmp(loc, "de", 2) == 0) s_strings = STR_DE;
-  else if (strncmp(loc, "es", 2) == 0) s_strings = STR_ES;
-  else if (strncmp(loc, "it", 2) == 0) s_strings = STR_IT;
-  else if (strncmp(loc, "pt", 2) == 0) s_strings = STR_PT;
-}
-
-static Note s_notes[MAX_NOTES];
+static Note s_notes[MAX_NOTES];   // newest first
 static int s_count;
+static int s_max_notes;
+static int s_text_budget;
+
+static Deleted s_deleted[MAX_DELETED];  // oldest first
+static int s_deleted_count;
+
+// Tells the phone whether this is the same copy of the app it synced with
+// before. If the app is removed and installed again its notes are gone; a new
+// number stops the phone from taking that as "every note was deleted".
+static uint32_t s_install_id;
 
 static Window *s_main_window;
+static Layer *s_main_strip;
 static MenuLayer *s_menu;
 
 static Window *s_note_window;
+static Layer *s_note_strip;
 static ScrollLayer *s_scroll;
 static TextLayer *s_note_header;
 static TextLayer *s_note_body;
-static int s_note_idx = -1;
-static char s_header_buf[40];
+static uint32_t s_note_id;        // the note on screen
+static char s_header_text[40];
 
 static DictationSession *s_dictation;
-static int s_dict_mode;
-static int s_dict_target;
+static bool s_dictating_new;      // true: a new note; false: append to s_note_id
 
 static ActionMenuLevel *s_action_root;
-static int s_pending_action;
+static int s_chosen_action;
+enum { ACTION_NONE, ACTION_APPEND, ACTION_DELETE };
 
 static bool s_quick_launch;
 static bool s_exit_pending;
 static AppTimer *s_exit_timer;
 
-// Phone sync state
-static bool s_js_ready;
-static int s_sync_pos = -1;   // -1 idle, 0 = BEGIN, 1..count = notes, count+1 = END
-static bool s_sync_dirty;
-static int s_sync_retries;
-static AppTimer *s_retry_timer;
-
-static void request_sync(void);
-static void show_message(const char *text);
+static void prv_request_sync(void);
+static void prv_show_message(const char *text);
+static void prv_notes_changed(void);
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Text helpers
 // ---------------------------------------------------------------------------
-static void format_time(int32_t ts, char *buf, size_t len) {
-  time_t t = (time_t)ts;
-  struct tm *tm = localtime(&t);
-  strftime(buf, len, clock_is_24h_style() ? "%d %b %Y  %H:%M" : "%d %b %Y  %I:%M %p", tm);
+
+// The longest start of text, at most max_bytes long, that doesn't cut a
+// character in half. Accented letters and emoji take several bytes.
+static int prv_fit_utf8(const char *text, int max_bytes) {
+  int len = strlen(text);
+  if (len <= max_bytes) {
+    return len;
+  }
+  len = max_bytes;
+  // Bytes 10xxxxxx continue a character; step back to the start of one.
+  while (len > 0 && ((uint8_t)text[len] & 0xC0) == 0x80) {
+    len--;
+  }
+  return len;
 }
 
-static uint32_t chunk_key(int note, int chunk) {
-  return KEY_NOTE_BASE + note * CHUNKS_PER_NOTE + chunk;
+static void prv_format_time(uint32_t when, char *buffer, size_t size) {
+  const time_t t = (time_t)when;
+  strftime(buffer, size,
+           clock_is_24h_style() ? "%d %b %Y  %H:%M" : "%d %b %Y  %I:%M %p",
+           localtime(&t));
 }
 
-static int storage_used(void) {
+static int prv_find_note(uint32_t id) {
+  for (int i = 0; i < s_count; i++) {
+    if (s_notes[i].id == id) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+static int prv_text_used(void) {
   int used = 0;
   for (int i = 0; i < s_count; i++) {
-    used += 4 + (int)strlen(s_notes[i].text);
+    used += NOTE_HEADER_BYTES + strlen(s_notes[i].text);
   }
   return used;
 }
 
-static void exit_now(void *data) {
+// ---------------------------------------------------------------------------
+// Storage
+// ---------------------------------------------------------------------------
+
+static uint32_t prv_chunk_key(int slot, int chunk) {
+  return KEY_NOTE_BASE + slot * CHUNKS_PER_NOTE + chunk;
+}
+
+static void prv_erase_slot(int slot, int from_chunk) {
+  for (int c = from_chunk; c < CHUNKS_PER_NOTE; c++) {
+    if (persist_exists(prv_chunk_key(slot, c))) {
+      persist_delete(prv_chunk_key(slot, c));
+    }
+  }
+}
+
+static int prv_free_slot(void) {
+  for (int slot = 0; slot < MAX_NOTES; slot++) {
+    bool used = false;
+    for (int i = 0; i < s_count && !used; i++) {
+      used = s_notes[i].slot == slot;
+    }
+    if (!used) {
+      return slot;
+    }
+  }
+  return -1;
+}
+
+static bool prv_write_note(const Note *note) {
+  const int text_len = strlen(note->text);
+  const int total = NOTE_HEADER_BYTES + text_len;
+  uint8_t *buffer = malloc(total);
+  if (!buffer) {
+    return false;
+  }
+  memcpy(buffer, &note->id, 4);
+  memcpy(buffer + 4, &note->changed, 4);
+  memcpy(buffer + NOTE_HEADER_BYTES, note->text, text_len);
+
+  bool ok = true;
+  int offset = 0;
+  int chunk = 0;
+  while (offset < total && chunk < CHUNKS_PER_NOTE) {
+    int len = total - offset;
+    if (len > CHUNK_SIZE) {
+      len = CHUNK_SIZE;
+    }
+    if (persist_write_data(prv_chunk_key(note->slot, chunk), buffer + offset,
+                           len) < 0) {
+      ok = false;
+      break;
+    }
+    offset += len;
+    chunk++;
+  }
+  free(buffer);
+  prv_erase_slot(note->slot, chunk);  // leftovers from a longer version
+  return ok;
+}
+
+static void prv_save_deleted(void) {
+  if (s_deleted_count > 0) {
+    persist_write_data(KEY_DELETED, s_deleted,
+                       s_deleted_count * sizeof(Deleted));
+  } else if (persist_exists(KEY_DELETED)) {
+    persist_delete(KEY_DELETED);
+  }
+}
+
+// Reads one slot into a new note. Returns false if the slot is empty.
+static bool prv_read_slot(int slot, Note *note) {
+  int total = 0;
+  for (int c = 0; c < CHUNKS_PER_NOTE && persist_exists(prv_chunk_key(slot, c));
+       c++) {
+    total += persist_get_size(prv_chunk_key(slot, c));
+  }
+  if (total < NOTE_HEADER_BYTES) {
+    return false;
+  }
+  uint8_t *buffer = malloc(total);
+  if (!buffer) {
+    return false;
+  }
+  int offset = 0;
+  for (int c = 0; c < CHUNKS_PER_NOTE && offset < total; c++) {
+    const int n = persist_read_data(prv_chunk_key(slot, c), buffer + offset,
+                                    total - offset);
+    if (n <= 0) {
+      break;
+    }
+    offset += n;
+  }
+  const int text_len = offset - NOTE_HEADER_BYTES;
+  char *text = text_len >= 0 ? malloc(text_len + 1) : NULL;
+  if (!text) {
+    free(buffer);
+    return false;
+  }
+  memcpy(&note->id, buffer, 4);
+  memcpy(&note->changed, buffer + 4, 4);
+  memcpy(text, buffer + NOTE_HEADER_BYTES, text_len);
+  text[text_len] = '\0';
+  note->text = text;
+  note->slot = slot;
+  free(buffer);
+  return true;
+}
+
+// Puts a note in the list, keeping the newest first.
+static void prv_insert_sorted(Note note) {
+  int at = 0;
+  while (at < s_count && s_notes[at].id > note.id) {
+    at++;
+  }
+  for (int i = s_count; i > at; i--) {
+    s_notes[i] = s_notes[i - 1];
+  }
+  s_notes[at] = note;
+  s_count++;
+}
+
+static void prv_load(void) {
+  s_count = 0;
+  for (int slot = 0; slot < MAX_NOTES && s_count < MAX_NOTES; slot++) {
+    Note note;
+    if (prv_read_slot(slot, &note)) {
+      prv_insert_sorted(note);
+    }
+  }
+  if (persist_exists(KEY_INSTALL_ID)) {
+    s_install_id = (uint32_t)persist_read_int(KEY_INSTALL_ID);
+  } else {
+    srand(time(NULL));
+    s_install_id = ((uint32_t)rand() << 16) ^ (uint32_t)rand() ^ (uint32_t)time(NULL);
+    persist_write_int(KEY_INSTALL_ID, (int32_t)s_install_id);
+  }
+  if (persist_exists(KEY_DELETED)) {
+    const int size = persist_read_data(KEY_DELETED, s_deleted, sizeof(s_deleted));
+    s_deleted_count = size > 0 ? size / (int)sizeof(Deleted) : 0;
+  }
+}
+
+static void prv_remember_deleted(uint32_t id, uint32_t when) {
+  if (s_deleted_count == MAX_DELETED) {
+    // Full: forget the oldest. The phone still notices the note is gone.
+    memmove(&s_deleted[0], &s_deleted[1], (MAX_DELETED - 1) * sizeof(Deleted));
+    s_deleted_count--;
+  }
+  s_deleted[s_deleted_count++] = (Deleted) { .id = id, .when = when };
+  prv_save_deleted();
+}
+
+static uint32_t prv_deleted_time(uint32_t id) {
+  for (int i = 0; i < s_deleted_count; i++) {
+    if (s_deleted[i].id == id) {
+      return s_deleted[i].when;
+    }
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Changing notes
+// ---------------------------------------------------------------------------
+//
+// Each returns NULL on success, or a message to show.
+
+// Adds or replaces a note. Used for new notes on the watch and for notes sent
+// from the phone.
+static const char *prv_store_note(uint32_t id, uint32_t changed,
+                                  const char *text) {
+  const int len = prv_fit_utf8(text, MAX_TEXT_BYTES);
+  const int index = prv_find_note(id);
+  if (index < 0 && s_count >= s_max_notes) {
+    return "Too many notes.\nDelete one first.";
+  }
+  // Space in use once this note is stored (replacing the old version, if any).
+  int used_after = prv_text_used() + NOTE_HEADER_BYTES + len;
+  if (index >= 0) {
+    used_after -= NOTE_HEADER_BYTES + strlen(s_notes[index].text);
+  }
+  if (used_after > s_text_budget) {
+    return "Watch storage full.\nDelete a note first.";
+  }
+  char *copy = malloc(len + 1);
+  if (!copy) {
+    return "Out of memory.";
+  }
+  memcpy(copy, text, len);
+  copy[len] = '\0';
+
+  Note *note;
+  if (index >= 0) {
+    note = &s_notes[index];
+    free(note->text);
+  } else {
+    Note fresh = { .id = id, .slot = prv_free_slot() };
+    prv_insert_sorted(fresh);
+    note = &s_notes[prv_find_note(id)];
+  }
+  note->text = copy;
+  note->changed = changed;
+  if (!prv_write_note(note)) {
+    return "Couldn't save fully.\nStorage may be full.";
+  }
+  return NULL;
+}
+
+static void prv_remove_note(int index) {
+  free(s_notes[index].text);
+  prv_erase_slot(s_notes[index].slot, 0);
+  for (int i = index; i < s_count - 1; i++) {
+    s_notes[i] = s_notes[i + 1];
+  }
+  s_count--;
+}
+
+static const char *prv_add_note(const char *text) {
+  // A new note is named after the time it was made. Two notes made in the
+  // same second get the next free number instead.
+  uint32_t id = (uint32_t)time(NULL);
+  while (prv_find_note(id) >= 0 || prv_deleted_time(id) != 0) {
+    id++;
+  }
+  const char *error = prv_store_note(id, (uint32_t)time(NULL), text);
+  if (!error) {
+    prv_request_sync();
+  }
+  return error;
+}
+
+static const char *prv_append_note(uint32_t id, const char *text) {
+  const int index = prv_find_note(id);
+  if (index < 0) {
+    return "Note not found.";
+  }
+  const char *old_text = s_notes[index].text;
+  const int old_len = strlen(old_text);
+  const int new_len = old_len + strlen(APPEND_SEPARATOR) + strlen(text);
+  if (new_len > MAX_TEXT_BYTES) {
+    return "Note is too long\nto append to.";
+  }
+  char *joined = malloc(new_len + 1);
+  if (!joined) {
+    return "Out of memory.";
+  }
+  snprintf(joined, new_len + 1, "%s%s%s", old_text, APPEND_SEPARATOR, text);
+  const char *error = prv_store_note(id, (uint32_t)time(NULL), joined);
+  free(joined);
+  if (!error) {
+    prv_request_sync();
+  }
+  return error;
+}
+
+static void prv_delete_note(uint32_t id) {
+  const int index = prv_find_note(id);
+  if (index < 0) {
+    return;
+  }
+  prv_remove_note(index);
+  prv_remember_deleted(id, (uint32_t)time(NULL));
+  prv_request_sync();
+}
+
+// ---------------------------------------------------------------------------
+// Syncing with the phone
+// ---------------------------------------------------------------------------
+//
+// When the app opens, the phone says hello. The watch then sends every note
+// it has, and the notes it has deleted since the last sync. The phone merges
+// them with its own copy (where both sides changed a note, the later change
+// wins), sends back what the watch is missing or should delete, and finishes
+// with "done". Every change on the watch starts the same exchange again.
+//
+// The watch sends one message at a time and waits for each to arrive before
+// sending the next.
+
+typedef enum { SYNC_IDLE, SYNC_SENDING, SYNC_WAITING } SyncState;
+
+static bool s_phone_ready;
+static SyncState s_sync_state = SYNC_IDLE;
+static bool s_sync_again;         // something changed mid-sync; sync once more
+static int s_send_position;       // which message of the list goes next
+static int s_send_count;          // notes in the list being sent
+static int s_send_deleted;        // deletions in the list being sent
+static int s_send_retries;
+static AppTimer *s_retry_timer;
+static AppTimer *s_reply_timer;
+
+static void prv_exit_now(void *data) {
   s_exit_timer = NULL;
   window_stack_pop_all(false);
 }
 
-static void exit_when_synced(uint32_t fallback_ms) {
-  s_exit_pending = true;
-  if (s_exit_timer) app_timer_cancel(s_exit_timer);
-  s_exit_timer = app_timer_register(fallback_ms, exit_now, NULL);
-  if (s_sync_pos < 0 && !s_sync_dirty && s_js_ready) {
-    // Nothing left to send.
-    request_sync();
+static void prv_sync_finished(void) {
+  s_sync_state = SYNC_IDLE;
+  if (s_reply_timer) {
+    app_timer_cancel(s_reply_timer);
+    s_reply_timer = NULL;
+  }
+  if (s_sync_again) {
+    s_sync_again = false;
+    prv_request_sync();
+  } else if (s_exit_pending) {
+    prv_exit_now(NULL);
   }
 }
 
-// ---------------------------------------------------------------------------
-// Persistence
-// ---------------------------------------------------------------------------
-static bool write_note(int i) {
-  const Note *n = &s_notes[i];
-  int tlen = strlen(n->text);
-  int total = 4 + tlen;
-  uint8_t *buf = malloc(total);
-  if (!buf) return false;
-  memcpy(buf, &n->ts, 4);
-  memcpy(buf + 4, n->text, tlen);
-
-  bool ok = true;
-  int off = 0;
-  int c = 0;
-  while (off < total && c < CHUNKS_PER_NOTE) {
-    int len = total - off;
-    if (len > CHUNK_SIZE) len = CHUNK_SIZE;
-    if (persist_write_data(chunk_key(i, c), buf + off, len) < 0) {
-      ok = false;
-      break;
-    }
-    off += len;
-    c++;
-  }
-  free(buf);
-  for (; c < CHUNKS_PER_NOTE; c++) {
-    if (persist_exists(chunk_key(i, c))) persist_delete(chunk_key(i, c));
-  }
-  return ok;
+static void prv_reply_timeout(void *data) {
+  s_reply_timer = NULL;
+  APP_LOG(APP_LOG_LEVEL_WARNING, "The phone did not answer");
+  prv_sync_finished();
 }
 
-static bool save_all(void) {
-  bool ok = true;
-  for (int i = 0; i < s_count; i++) {
-    if (!write_note(i)) ok = false;
-  }
-  for (int i = s_count; i < MAX_NOTES; i++) {
-    for (int c = 0; c < CHUNKS_PER_NOTE; c++) {
-      if (persist_exists(chunk_key(i, c))) persist_delete(chunk_key(i, c));
-    }
-  }
-  persist_write_int(KEY_COUNT, s_count);
-  return ok;
-}
+static void prv_send_next(void);
 
-static void load_notes(void) {
-  int stored = persist_exists(KEY_COUNT) ? persist_read_int(KEY_COUNT) : 0;
-  if (stored < 0 || stored > MAX_NOTES) stored = 0;
-
-  s_count = 0;
-  for (int i = 0; i < stored; i++) {
-    int total = 0;
-    for (int c = 0; c < CHUNKS_PER_NOTE && persist_exists(chunk_key(i, c)); c++) {
-      total += persist_get_size(chunk_key(i, c));
-    }
-    if (total < 4) continue;
-
-    uint8_t *buf = malloc(total);
-    if (!buf) break;
-    int off = 0;
-    for (int c = 0; c < CHUNKS_PER_NOTE && off < total && persist_exists(chunk_key(i, c)); c++) {
-      int n = persist_read_data(chunk_key(i, c), buf + off, total - off);
-      if (n > 0) off += n;
-    }
-    if (off < 4) { free(buf); continue; }
-
-    int tlen = off - 4;
-    char *text = malloc(tlen + 1);
-    if (!text) { free(buf); break; }
-    Note note;
-    memcpy(&note.ts, buf, 4);
-    memcpy(text, buf + 4, tlen);
-    text[tlen] = '\0';
-    note.text = text;
-    free(buf);
-    s_notes[s_count++] = note;
-  }
-  if (s_count != stored) save_all();  // repack if anything was unreadable
-}
-
-// ---------------------------------------------------------------------------
-// Note operations
-// ---------------------------------------------------------------------------
-static const char *add_note(const char *text) {
-  int len = strlen(text);
-  if (len > MAX_TEXT_LEN) len = MAX_TEXT_LEN;
-  if (s_count >= MAX_NOTES) return TR(S_TOO_MANY);
-  if (storage_used() + 4 + len > STORAGE_BUDGET) return TR(S_STORAGE_FULL);
-
-  char *copy = malloc(len + 1);
-  if (!copy) return TR(S_OUT_OF_MEMORY);
-  memcpy(copy, text, len);
-  copy[len] = '\0';
-
-  for (int i = s_count; i > 0; i--) s_notes[i] = s_notes[i - 1];
-  s_notes[0].ts = (int32_t)time(NULL);
-  s_notes[0].text = copy;
-  s_count++;
-
-  if (!save_all()) return TR(S_SAVE_FAILED);
-  request_sync();
-  return NULL;
-}
-
-static const char *append_note(int idx, const char *text) {
-  if (idx < 0 || idx >= s_count) return TR(S_NOT_FOUND);
-  Note *n = &s_notes[idx];
-  int old_len = strlen(n->text);
-  int sep_len = strlen(APPEND_SEPARATOR);
-  int add_len = strlen(text);
-  int new_len = old_len + sep_len + add_len;
-
-  if (new_len > MAX_TEXT_LEN) return TR(S_TOO_LONG);
-  if (storage_used() + sep_len + add_len > STORAGE_BUDGET) return TR(S_STORAGE_FULL);
-
-  char *grown = malloc(new_len + 1);
-  if (!grown) return TR(S_OUT_OF_MEMORY);
-  memcpy(grown, n->text, old_len);
-  memcpy(grown + old_len, APPEND_SEPARATOR, sep_len);
-  memcpy(grown + old_len + sep_len, text, add_len);
-  grown[new_len] = '\0';
-  free(n->text);
-  n->text = grown;
-
-  if (!write_note(idx)) return TR(S_SAVE_FAILED);
-  request_sync();
-  return NULL;
-}
-
-static void delete_note(int idx) {
-  if (idx < 0 || idx >= s_count) return;
-  free(s_notes[idx].text);
-  for (int i = idx; i < s_count - 1; i++) s_notes[i] = s_notes[i + 1];
-  s_count--;
-  save_all();
-  request_sync();
-}
-
-// ---------------------------------------------------------------------------
-// Phone sync: BEGIN(count) -> NOTE x count -> END, one message at a time
-// ---------------------------------------------------------------------------
-static void sync_finished(void) {
-  s_sync_pos = -1;
-  s_sync_retries = 0;
-  if (s_exit_pending) exit_now(NULL);
-}
-
-static void sync_send_next(void);
-
-static void retry_cb(void *data) {
+static void prv_retry(void *data) {
   s_retry_timer = NULL;
-  sync_send_next();
+  prv_send_next();
 }
 
-static void schedule_retry(void) {
-  if (++s_sync_retries > 5) {
-    sync_finished();
+static void prv_schedule_retry(void) {
+  if (++s_send_retries > SEND_RETRIES) {
+    APP_LOG(APP_LOG_LEVEL_WARNING, "Could not send notes to the phone");
+    s_sync_again = false;
+    prv_sync_finished();
     return;
   }
-  if (!s_retry_timer) s_retry_timer = app_timer_register(1000, retry_cb, NULL);
+  if (!s_retry_timer) {
+    s_retry_timer = app_timer_register(1000, prv_retry, NULL);
+  }
 }
 
-static void sync_send_next(void) {
-  if (s_sync_pos < 0) return;
-  DictionaryIterator *it;
-  if (app_message_outbox_begin(&it) != APP_MSG_OK) {
-    schedule_retry();
+// Message order: BEGIN, one NOTE per note, one DELETED per deletion, END.
+static void prv_send_next(void) {
+  if (s_sync_state != SYNC_SENDING) {
     return;
   }
-  if (s_sync_pos == 0) {
-    dict_write_int32(it, MESSAGE_KEY_Cmd, CMD_BEGIN);
-    dict_write_int32(it, MESSAGE_KEY_Count, s_count);
-  } else if (s_sync_pos <= s_count) {
-    const Note *n = &s_notes[s_sync_pos - 1];
-    dict_write_int32(it, MESSAGE_KEY_Cmd, CMD_NOTE);
-    dict_write_int32(it, MESSAGE_KEY_Index, s_sync_pos - 1);
-    dict_write_int32(it, MESSAGE_KEY_Time, n->ts);
-    dict_write_cstring(it, MESSAGE_KEY_Text, n->text);
+  DictionaryIterator *out;
+  if (app_message_outbox_begin(&out) != APP_MSG_OK) {
+    prv_schedule_retry();
+    return;
+  }
+  const int pos = s_send_position;
+  if (pos == 0) {
+    s_send_count = s_count;
+    s_send_deleted = s_deleted_count;
+    dict_write_int32(out, MESSAGE_KEY_CMD, CMD_BEGIN);
+    dict_write_int32(out, MESSAGE_KEY_COUNT, s_send_count);
+    dict_write_uint32(out, MESSAGE_KEY_INSTALL_ID, s_install_id);
+  } else if (pos <= s_send_count) {
+    const Note *note = &s_notes[pos - 1];
+    dict_write_int32(out, MESSAGE_KEY_CMD, CMD_NOTE);
+    dict_write_uint32(out, MESSAGE_KEY_NOTE_ID, note->id);
+    dict_write_uint32(out, MESSAGE_KEY_NOTE_TIME, note->changed);
+    dict_write_cstring(out, MESSAGE_KEY_NOTE_TEXT, note->text);
+  } else if (pos <= s_send_count + s_send_deleted) {
+    const Deleted *gone = &s_deleted[pos - 1 - s_send_count];
+    dict_write_int32(out, MESSAGE_KEY_CMD, CMD_DELETED);
+    dict_write_uint32(out, MESSAGE_KEY_NOTE_ID, gone->id);
+    dict_write_uint32(out, MESSAGE_KEY_NOTE_TIME, gone->when);
   } else {
-    dict_write_int32(it, MESSAGE_KEY_Cmd, CMD_END);
+    dict_write_int32(out, MESSAGE_KEY_CMD, CMD_END);
   }
   app_message_outbox_send();
 }
 
-static void request_sync(void) {
-  if (!s_js_ready) return;           // phone will ask when it's ready
-  if (s_sync_pos >= 0) {             // mid-sync: restart once current message lands
-    s_sync_dirty = true;
+static void prv_request_sync(void) {
+  if (!s_phone_ready) {
+    return;  // the phone will say hello when it is ready
+  }
+  if (s_sync_state != SYNC_IDLE) {
+    s_sync_again = true;
     return;
   }
-  s_sync_pos = 0;
-  s_sync_retries = 0;
-  sync_send_next();
+  s_sync_state = SYNC_SENDING;
+  s_send_position = 0;
+  s_send_retries = 0;
+  prv_send_next();
 }
 
-static void outbox_sent(DictionaryIterator *it, void *ctx) {
-  if (s_sync_pos < 0) return;
-  s_sync_retries = 0;
-  if (s_sync_dirty) {
-    s_sync_dirty = false;
-    s_sync_pos = 0;
-  } else if (++s_sync_pos > s_count + 1) {
-    sync_finished();
+static void prv_outbox_sent(DictionaryIterator *it, void *context) {
+  if (s_sync_state != SYNC_SENDING) {
     return;
   }
-  sync_send_next();
+  s_send_retries = 0;
+  if (s_sync_again) {
+    // The notes changed while they were being sent: start the list again.
+    s_sync_again = false;
+    s_send_position = 0;
+  } else if (++s_send_position > s_send_count + s_send_deleted + 1) {
+    // END has arrived. Wait for the phone's changes and its "done".
+    s_sync_state = SYNC_WAITING;
+    s_reply_timer = app_timer_register(REPLY_TIMEOUT_MS, prv_reply_timeout, NULL);
+    return;
+  }
+  prv_send_next();
 }
 
-static void outbox_failed(DictionaryIterator *it, AppMessageResult reason, void *ctx) {
-  if (s_sync_pos >= 0) schedule_retry();
+static void prv_outbox_failed(DictionaryIterator *it, AppMessageResult reason,
+                              void *context) {
+  if (s_sync_state == SYNC_SENDING) {
+    prv_schedule_retry();
+  }
 }
 
-static void inbox_received(DictionaryIterator *it, void *ctx) {
-  Tuple *t = dict_find(it, MESSAGE_KEY_Cmd);
-  if (t && t->value->int32 == CMD_READY) {
-    s_js_ready = true;
-    request_sync();
+// A note from the phone. The later change wins, so it is ignored if the watch
+// changed or deleted the note more recently.
+static void prv_receive_put(uint32_t id, uint32_t changed, const char *text) {
+  const int index = prv_find_note(id);
+  if (index >= 0 && s_notes[index].changed > changed) {
+    return;
+  }
+  if (index < 0 && prv_deleted_time(id) > changed) {
+    return;
+  }
+  if (index >= 0 && s_notes[index].changed == changed &&
+      strcmp(s_notes[index].text, text) == 0) {
+    return;  // already the same
+  }
+  const char *error = prv_store_note(id, changed, text);
+  if (error) {
+    APP_LOG(APP_LOG_LEVEL_WARNING, "Note from phone not stored: %s", error);
+    prv_show_message("Some notes from\nyour phone don't\nfit on the watch.");
+    return;
+  }
+  prv_notes_changed();
+}
+
+static void prv_receive_remove(uint32_t id, uint32_t when) {
+  const int index = prv_find_note(id);
+  if (index < 0 || s_notes[index].changed > when) {
+    return;
+  }
+  prv_remove_note(index);
+  prv_notes_changed();
+}
+
+static void prv_inbox_received(DictionaryIterator *it, void *context) {
+  const Tuple *cmd = dict_find(it, MESSAGE_KEY_CMD);
+  if (!cmd) {
+    return;
+  }
+  const Tuple *id = dict_find(it, MESSAGE_KEY_NOTE_ID);
+  const Tuple *when = dict_find(it, MESSAGE_KEY_NOTE_TIME);
+  const Tuple *text = dict_find(it, MESSAGE_KEY_NOTE_TEXT);
+
+  switch (cmd->value->int32) {
+    case CMD_HELLO:
+      s_phone_ready = true;
+      prv_request_sync();
+      break;
+    case CMD_PUT:
+      if (id && when && text) {
+        if (s_sync_state == SYNC_SENDING) {
+          s_sync_again = true;
+        }
+        prv_receive_put(id->value->uint32, when->value->uint32,
+                        text->value->cstring);
+      }
+      break;
+    case CMD_REMOVE:
+      if (id && when) {
+        if (s_sync_state == SYNC_SENDING) {
+          s_sync_again = true;
+        }
+        prv_receive_remove(id->value->uint32, when->value->uint32);
+      }
+      break;
+    case CMD_DONE:
+      if (s_sync_state == SYNC_WAITING) {
+        // The phone now knows about the deletions it was sent.
+        const int known = s_send_deleted < s_deleted_count ? s_send_deleted
+                                                           : s_deleted_count;
+        memmove(&s_deleted[0], &s_deleted[known],
+                (s_deleted_count - known) * sizeof(Deleted));
+        s_deleted_count -= known;
+        prv_save_deleted();
+        prv_sync_finished();
+      }
+      break;
   }
 }
 
 // ---------------------------------------------------------------------------
-// Little auto-dismissing message window
+// The clock strip
 // ---------------------------------------------------------------------------
-static Window *s_msg_window;
-static TextLayer *s_msg_layer;
-static AppTimer *s_msg_timer;
-static char s_msg_buf[64];
 
-static void msg_timeout(void *data) {
-  s_msg_timer = NULL;
-  if (s_msg_window) window_stack_remove(s_msg_window, true);
+// Draws the time in bold and the date ("/ TUE 15") in the regular weight,
+// on black. Both stand on the same baseline. On round screens the pair is
+// centred.
+static void prv_strip_update_proc(Layer *layer, GContext *ctx) {
+  const GRect bounds = layer_get_bounds(layer);
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, bounds, 0, GCornerNone);
+
+  char time_text[12];
+  clock_copy_time_string(time_text, sizeof(time_text));
+
+  const time_t now = time(NULL);
+  const struct tm *today = localtime(&now);
+  char weekday[12];
+  strftime(weekday, sizeof(weekday), "%a", today);
+  for (char *c = weekday; *c != '\0'; c++) {
+    if (*c >= 'a' && *c <= 'z') {
+      *c = *c - 'a' + 'A';
+    }
+  }
+  char date_text[20];
+  snprintf(date_text, sizeof(date_text), "/ %s %d", weekday, today->tm_mday);
+
+  const GFont time_font = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
+  const GFont date_font = fonts_get_system_font(FONT_KEY_GOTHIC_24);
+  const GRect measure = GRect(0, 0, bounds.size.w, STRIP_TEXT_BOX_HEIGHT);
+  const int time_width = graphics_text_layout_get_content_size(
+      time_text, time_font, measure, GTextOverflowModeTrailingEllipsis,
+      GTextAlignmentLeft).w;
+  const int date_width = graphics_text_layout_get_content_size(
+      date_text, date_font, measure, GTextOverflowModeTrailingEllipsis,
+      GTextAlignmentLeft).w;
+
+#if defined(PBL_ROUND)
+  const int x = (bounds.size.w - (time_width + TIME_DATE_GAP + date_width)) / 2;
+#else
+  const int x = TEXT_LEFT;
+#endif
+  // Digits vertically centred in the strip (on round screens, in its lower
+  // part, where the screen is wide enough).
+  const int digits_top = PBL_IF_ROUND_ELSE(bounds.size.h - 8 - STRIP_DIGIT_HEIGHT,
+                                           (bounds.size.h - STRIP_DIGIT_HEIGHT) / 2);
+  const int y = digits_top - STRIP_DIGIT_TOP;
+
+  graphics_context_set_text_color(ctx, GColorWhite);
+  graphics_draw_text(ctx, time_text, time_font,
+                     GRect(x, y, time_width + 4, STRIP_TEXT_BOX_HEIGHT),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  graphics_draw_text(ctx, date_text, date_font,
+                     GRect(x + time_width + TIME_DATE_GAP, y, date_width + 4,
+                           STRIP_TEXT_BOX_HEIGHT),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
 }
 
-static void msg_load(Window *w) {
-  Layer *root = window_get_root_layer(w);
-  GRect b = layer_get_bounds(root);
-  s_msg_layer = text_layer_create(GRect(PBL_IF_ROUND_ELSE(20, 6), b.size.h / 2 - 60, b.size.w - 2 * PBL_IF_ROUND_ELSE(20, 6), 120));
-  text_layer_set_text(s_msg_layer, s_msg_buf);
-  text_layer_set_font(s_msg_layer, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
-  text_layer_set_text_alignment(s_msg_layer, GTextAlignmentCenter);
-  text_layer_set_background_color(s_msg_layer, GColorClear);
-  text_layer_set_text_color(s_msg_layer, GColorWhite);
-  layer_add_child(root, text_layer_get_layer(s_msg_layer));
+static Layer *prv_strip_create(Layer *parent) {
+  const GRect bounds = layer_get_bounds(parent);
+  Layer *strip = layer_create(GRect(0, 0, bounds.size.w, STRIP_HEIGHT));
+  layer_set_update_proc(strip, prv_strip_update_proc);
+  layer_add_child(parent, strip);
+  return strip;
 }
 
-static void msg_unload(Window *w) {
-  if (s_msg_timer) { app_timer_cancel(s_msg_timer); s_msg_timer = NULL; }
-  text_layer_destroy(s_msg_layer);
-  window_destroy(w);
-  s_msg_window = NULL;
+static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
+  if (s_main_strip) {
+    layer_mark_dirty(s_main_strip);
+  }
+  if (s_note_strip) {
+    layer_mark_dirty(s_note_strip);
+  }
 }
 
-static void show_message(const char *text) {
-  if (s_msg_window) window_stack_remove(s_msg_window, false);
-  strncpy(s_msg_buf, text, sizeof(s_msg_buf) - 1);
-  s_msg_buf[sizeof(s_msg_buf) - 1] = '\0';
-  s_msg_window = window_create();
-  window_set_background_color(s_msg_window, PBL_IF_COLOR_ELSE(GColorDarkCandyAppleRed, GColorBlack));
-  window_set_window_handlers(s_msg_window, (WindowHandlers){ .load = msg_load, .unload = msg_unload });
-  window_stack_push(s_msg_window, true);
+// ---------------------------------------------------------------------------
+// Short messages ("Watch storage full" and the like)
+// ---------------------------------------------------------------------------
+
+static Window *s_message_window;
+static TextLayer *s_message_layer;
+static AppTimer *s_message_timer;
+static char s_message_text[64];
+
+static void prv_message_timeout(void *data) {
+  s_message_timer = NULL;
+  if (s_message_window) {
+    window_stack_remove(s_message_window, true);
+  }
+}
+
+static void prv_message_load(Window *window) {
+  Layer *root = window_get_root_layer(window);
+  const GRect bounds = layer_get_bounds(root);
+  s_message_layer = text_layer_create(
+      GRect(TEXT_LEFT, bounds.size.h / 2 - 45, bounds.size.w - 2 * TEXT_LEFT, 100));
+  text_layer_set_text(s_message_layer, s_message_text);
+  text_layer_set_font(s_message_layer, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
+  text_layer_set_text_alignment(s_message_layer, GTextAlignmentCenter);
+  text_layer_set_background_color(s_message_layer, GColorClear);
+  text_layer_set_text_color(s_message_layer, GColorWhite);
+  layer_add_child(root, text_layer_get_layer(s_message_layer));
+}
+
+static void prv_message_unload(Window *window) {
+  if (s_message_timer) {
+    app_timer_cancel(s_message_timer);
+    s_message_timer = NULL;
+  }
+  text_layer_destroy(s_message_layer);
+  window_destroy(window);
+  s_message_window = NULL;
+}
+
+static void prv_show_message(const char *text) {
+  if (s_message_window) {
+    window_stack_remove(s_message_window, false);
+  }
+  strncpy(s_message_text, text, sizeof(s_message_text) - 1);
+  s_message_text[sizeof(s_message_text) - 1] = '\0';
+  s_message_window = window_create();
+  window_set_background_color(s_message_window, GColorBlack);
+  window_set_window_handlers(s_message_window, (WindowHandlers) {
+    .load = prv_message_load,
+    .unload = prv_message_unload,
+  });
+  window_stack_push(s_message_window, true);
   vibes_double_pulse();
-  s_msg_timer = app_timer_register(2500, msg_timeout, NULL);
+  s_message_timer = app_timer_register(2500, prv_message_timeout, NULL);
 }
 
 // ---------------------------------------------------------------------------
 // Dictation
 // ---------------------------------------------------------------------------
-static void note_refresh(void);
 
-static void dictation_cb(DictationSession *session, DictationSessionStatus status,
-                         char *transcription, void *ctx) {
+static void prv_dictation_done(DictationSession *session,
+                               DictationSessionStatus status,
+                               char *transcription, void *context) {
   bool saved = false;
-  if (status == DictationSessionStatusSuccess && transcription && transcription[0]) {
-    const char *err = (s_dict_mode == MODE_NEW)
-                          ? add_note(transcription)
-                          : append_note(s_dict_target, transcription);
-    if (err) {
-      show_message(err);
+  if (status == DictationSessionStatusSuccess && transcription &&
+      transcription[0]) {
+    const char *error = s_dictating_new ? prv_add_note(transcription)
+                                        : prv_append_note(s_note_id, transcription);
+    if (error) {
+      prv_show_message(error);
     } else {
       saved = true;
-      menu_layer_reload_data(s_menu);
-      if (s_dict_mode == MODE_NEW) {
-        menu_layer_set_selected_index(s_menu, (MenuIndex){ .section = 0, .row = 1 },
+      prv_notes_changed();
+      if (s_dictating_new) {
+        // Select the new note, just below "+ New note".
+        menu_layer_set_selected_index(s_menu, (MenuIndex) { .section = 0, .row = 1 },
                                       MenuRowAlignCenter, false);
-      } else if (s_note_window) {
-        note_refresh();
       }
     }
   }
 
   if (s_quick_launch) {
+    // Opened by Quick Launch: leave once the note is saved and synced.
     s_quick_launch = false;
-    if (saved) exit_when_synced(4000);
-    else if (status == DictationSessionStatusSuccess) s_exit_timer = app_timer_register(2800, exit_now, NULL);  // let the error show
-    else exit_now(NULL);
+    if (saved) {
+      s_exit_pending = true;
+      // Closes the app even if the phone never answers.
+      s_exit_timer = app_timer_register(4000, prv_exit_now, NULL);
+    } else if (status == DictationSessionStatusSuccess) {
+      s_exit_timer = app_timer_register(2800, prv_exit_now, NULL);  // show the error
+    } else {
+      prv_exit_now(NULL);
+    }
   }
 }
 
-static void start_dictation(int mode, int target) {
-  s_dict_mode = mode;
-  s_dict_target = target;
+static void prv_start_dictation(bool new_note) {
+  s_dictating_new = new_note;
   if (!s_dictation) {
-    s_dictation = dictation_session_create(DICTATION_BUF, dictation_cb, NULL);
+    s_dictation = dictation_session_create(DICTATION_BUFFER, prv_dictation_done, NULL);
   }
   if (s_dictation) {
     dictation_session_start(s_dictation);
   } else {
-    show_message(TR(S_NO_DICTATION));
+    prv_show_message("Dictation not\navailable.");
   }
 }
 
 // ---------------------------------------------------------------------------
-// Note detail window
+// The note screen
 // ---------------------------------------------------------------------------
-static void note_refresh(void) {
-  if (!s_note_window || s_note_idx < 0 || s_note_idx >= s_count) return;
-  Note *n = &s_notes[s_note_idx];
-  format_time(n->ts, s_header_buf, sizeof(s_header_buf));
-  text_layer_set_text(s_note_header, s_header_buf);
-  text_layer_set_text(s_note_body, n->text);
 
-  GRect b = layer_get_bounds(window_get_root_layer(s_note_window));
-  int pad = PBL_IF_ROUND_ELSE(22, 6);
-  int w = b.size.w - 2 * pad;
-  int top = PBL_IF_ROUND_ELSE(28, 4);
-  layer_set_frame(text_layer_get_layer(s_note_header), GRect(pad, top, w, 24));
-  layer_set_frame(text_layer_get_layer(s_note_body), GRect(pad, top + 24, w, 4000));
-  GSize sz = text_layer_get_content_size(s_note_body);
-  layer_set_frame(text_layer_get_layer(s_note_body), GRect(pad, top + 24, w, sz.h + 6));
-  scroll_layer_set_content_size(s_scroll, GSize(b.size.w, top + 24 + sz.h + PBL_IF_ROUND_ELSE(60, 16)));
+static void prv_note_refresh(void) {
+  const int index = prv_find_note(s_note_id);
+  if (!s_note_window || index < 0) {
+    return;
+  }
+  const Note *note = &s_notes[index];
+  prv_format_time(note->id, s_header_text, sizeof(s_header_text));
+  text_layer_set_text(s_note_header, s_header_text);
+  text_layer_set_text(s_note_body, note->text);
+
+  const GRect bounds = layer_get_bounds(scroll_layer_get_layer(s_scroll));
+  const int width = bounds.size.w - 2 * TEXT_LEFT;
+  const int top = PBL_IF_ROUND_ELSE(4, 2);
+  layer_set_frame(text_layer_get_layer(s_note_header), GRect(TEXT_LEFT, top, width, 22));
+  layer_set_frame(text_layer_get_layer(s_note_body), GRect(TEXT_LEFT, top + 22, width, 4000));
+  const GSize size = text_layer_get_content_size(s_note_body);
+  layer_set_frame(text_layer_get_layer(s_note_body),
+                  GRect(TEXT_LEFT, top + 22, width, size.h + 6));
+  scroll_layer_set_content_size(
+      s_scroll, GSize(bounds.size.w, top + 22 + size.h + PBL_IF_ROUND_ELSE(60, 12)));
 }
 
-static void action_performed(ActionMenu *menu, const ActionMenuItem *item, void *ctx) {
-  s_pending_action = (int)(uintptr_t)action_menu_item_get_action_data(item);
+static void prv_action_performed(ActionMenu *menu, const ActionMenuItem *item,
+                                 void *context) {
+  s_chosen_action = (int)(uintptr_t)action_menu_item_get_action_data(item);
 }
 
-static void actions_closed(ActionMenu *menu, const ActionMenuItem *item, void *ctx) {
+static void prv_actions_closed(ActionMenu *menu, const ActionMenuItem *item,
+                               void *context) {
   action_menu_hierarchy_destroy(s_action_root, NULL, NULL);
   s_action_root = NULL;
 
-  int action = s_pending_action;
-  s_pending_action = PENDING_NONE;
-  if (action == PENDING_APPEND) {
-    start_dictation(MODE_APPEND, s_note_idx);
-  } else if (action == PENDING_DELETE) {
-    delete_note(s_note_idx);
-    menu_layer_reload_data(s_menu);
-    if (s_note_window) window_stack_remove(s_note_window, true);
+  const int action = s_chosen_action;
+  s_chosen_action = ACTION_NONE;
+  if (action == ACTION_APPEND) {
+    prv_start_dictation(false);
+  } else if (action == ACTION_DELETE) {
+    prv_delete_note(s_note_id);
+    prv_notes_changed();
   }
 }
 
-static void open_note_actions(void) {
-  if (s_action_root) return;
-  s_pending_action = PENDING_NONE;
+static void prv_open_note_actions(void) {
+  if (s_action_root) {
+    return;
+  }
+  s_chosen_action = ACTION_NONE;
   s_action_root = action_menu_level_create(2);
-  action_menu_level_add_action(s_action_root, TR(S_APPEND), action_performed,
-                               (void *)(uintptr_t)PENDING_APPEND);
+  action_menu_level_add_action(s_action_root, "Append (dictate)",
+                               prv_action_performed, (void *)(uintptr_t)ACTION_APPEND);
   ActionMenuLevel *confirm = action_menu_level_create(1);
-  action_menu_level_add_action(confirm, TR(S_YES_DELETE), action_performed,
-                               (void *)(uintptr_t)PENDING_DELETE);
-  action_menu_level_add_child(s_action_root, confirm, TR(S_DELETE));
+  action_menu_level_add_action(confirm, "Yes, delete", prv_action_performed,
+                               (void *)(uintptr_t)ACTION_DELETE);
+  action_menu_level_add_child(s_action_root, confirm, "Delete");
 
-  ActionMenuConfig cfg = {
+  ActionMenuConfig config = {
     .root_level = s_action_root,
     .colors = {
-      .background = PBL_IF_COLOR_ELSE(GColorChromeYellow, GColorWhite),
+      .background = GColorWhite,
       .foreground = GColorBlack,
     },
     .align = ActionMenuAlignCenter,
-    .did_close = actions_closed,
+    .did_close = prv_actions_closed,
   };
-  action_menu_open(&cfg);
+  action_menu_open(&config);
 }
 
-static void note_select_click(ClickRecognizerRef rec, void *ctx) {
-  open_note_actions();
+static void prv_note_select_click(ClickRecognizerRef recognizer, void *context) {
+  prv_open_note_actions();
 }
 
-static void note_click_config(void *ctx) {
-  window_single_click_subscribe(BUTTON_ID_SELECT, note_select_click);
+static void prv_note_click_config(void *context) {
+  window_single_click_subscribe(BUTTON_ID_SELECT, prv_note_select_click);
 }
 
-static void note_load(Window *w) {
-  Layer *root = window_get_root_layer(w);
-  GRect b = layer_get_bounds(root);
+static void prv_note_load(Window *window) {
+  Layer *root = window_get_root_layer(window);
+  const GRect bounds = layer_get_bounds(root);
 
-  s_scroll = scroll_layer_create(b);
-  scroll_layer_set_click_config_onto_window(s_scroll, w);
-  scroll_layer_set_callbacks(s_scroll, (ScrollLayerCallbacks){ .click_config_provider = note_click_config });
+  s_note_strip = prv_strip_create(root);
+
+  s_scroll = scroll_layer_create(
+      GRect(0, STRIP_HEIGHT, bounds.size.w, bounds.size.h - STRIP_HEIGHT));
+  scroll_layer_set_click_config_onto_window(s_scroll, window);
+  scroll_layer_set_callbacks(s_scroll, (ScrollLayerCallbacks) {
+    .click_config_provider = prv_note_click_config,
+  });
   scroll_layer_set_shadow_hidden(s_scroll, true);
 
-  s_note_header = text_layer_create(GRect(0, 0, b.size.w, 24));
-  text_layer_set_font(s_note_header, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD));
-  text_layer_set_text_color(s_note_header, PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack));
+  // When the note was written: secondary, so smaller and regular weight.
+  s_note_header = text_layer_create(GRect(0, 0, bounds.size.w, 22));
+  text_layer_set_font(s_note_header, fonts_get_system_font(FONT_KEY_GOTHIC_18));
   text_layer_set_background_color(s_note_header, GColorClear);
-  text_layer_set_text_alignment(s_note_header, PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft));
+  text_layer_set_text_alignment(s_note_header,
+                                PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft));
 
-  s_note_body = text_layer_create(GRect(0, 24, b.size.w, 4000));
-  text_layer_set_font(s_note_body, fonts_get_system_font(FONT_KEY_GOTHIC_24));
+  // The note itself: the main text, so bold.
+  s_note_body = text_layer_create(GRect(0, 22, bounds.size.w, 4000));
+  text_layer_set_font(s_note_body, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
   text_layer_set_background_color(s_note_body, GColorClear);
   text_layer_set_overflow_mode(s_note_body, GTextOverflowModeWordWrap);
-  text_layer_set_text_alignment(s_note_body, PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft));
+  text_layer_set_text_alignment(s_note_body,
+                                PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft));
 
   scroll_layer_add_child(s_scroll, text_layer_get_layer(s_note_header));
   scroll_layer_add_child(s_scroll, text_layer_get_layer(s_note_body));
   layer_add_child(root, scroll_layer_get_layer(s_scroll));
 
-  note_refresh();
+  prv_note_refresh();
 }
 
-static void note_unload(Window *w) {
+static void prv_note_unload(Window *window) {
   text_layer_destroy(s_note_header);
   text_layer_destroy(s_note_body);
   scroll_layer_destroy(s_scroll);
-  window_destroy(w);
+  layer_destroy(s_note_strip);
+  s_note_strip = NULL;
+  window_destroy(window);
   s_note_window = NULL;
-  s_note_idx = -1;
 }
 
-static void open_note(int idx) {
-  s_note_idx = idx;
+static void prv_open_note(uint32_t id) {
+  s_note_id = id;
   s_note_window = window_create();
-  window_set_window_handlers(s_note_window, (WindowHandlers){ .load = note_load, .unload = note_unload });
+  window_set_window_handlers(s_note_window, (WindowHandlers) {
+    .load = prv_note_load,
+    .unload = prv_note_unload,
+  });
   window_stack_push(s_note_window, true);
 }
 
 // ---------------------------------------------------------------------------
-// Main list
+// The main list
 // ---------------------------------------------------------------------------
-static uint16_t menu_num_rows(MenuLayer *ml, uint16_t section, void *ctx) {
-  return s_count + 1;
+
+static uint16_t prv_menu_rows(MenuLayer *menu, uint16_t section, void *context) {
+  return s_count + 1;  // "+ New note", then the notes
 }
 
-static int16_t menu_cell_height(MenuLayer *ml, MenuIndex *idx, void *ctx) {
-  return PBL_IF_ROUND_ELSE(menu_layer_is_index_selected(ml, idx) ? 60 : 40, 52);
+static int16_t prv_menu_cell_height(MenuLayer *menu, MenuIndex *index, void *context) {
+  return PBL_IF_ROUND_ELSE(menu_layer_is_index_selected(menu, index) ? 60 : 40, 52);
 }
 
-static void menu_draw_row(GContext *g, const Layer *cell, MenuIndex *idx, void *ctx) {
-  if (idx->row == 0) {
-    menu_cell_basic_draw(g, cell, TR(S_NEW_NOTE), s_count ? TR(S_DICTATE) : TR(S_NO_NOTES), NULL);
+static void prv_menu_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index,
+                              void *context) {
+  if (index->row == 0) {
+    menu_cell_basic_draw(ctx, cell, "+ New note",
+                         s_count ? "Dictate" : "No notes yet", NULL);
     return;
   }
-  const Note *n = &s_notes[idx->row - 1];
-  static char preview[64];
-  static char when[40];
-  int i = 0;
-  for (; i < (int)sizeof(preview) - 1 && n->text[i]; i++) {
-    preview[i] = (n->text[i] == '\n') ? ' ' : n->text[i];
+  const Note *note = &s_notes[index->row - 1];
+  // The start of the note on one line; the menu cuts it off with "...".
+  char preview[64];
+  const int len = prv_fit_utf8(note->text, sizeof(preview) - 1);
+  for (int i = 0; i < len; i++) {
+    preview[i] = note->text[i] == '\n' ? ' ' : note->text[i];
   }
-  preview[i] = '\0';
-  format_time(n->ts, when, sizeof(when));
-  menu_cell_basic_draw(g, cell, preview, when, NULL);
+  preview[len] = '\0';
+  char when[40];
+  prv_format_time(note->id, when, sizeof(when));
+  menu_cell_basic_draw(ctx, cell, preview, when, NULL);
 }
 
-static void menu_select(MenuLayer *ml, MenuIndex *idx, void *ctx) {
-  if (idx->row == 0) start_dictation(MODE_NEW, -1);
-  else open_note(idx->row - 1);
+static void prv_menu_select(MenuLayer *menu, MenuIndex *index, void *context) {
+  if (index->row == 0) {
+    prv_start_dictation(true);
+  } else {
+    prv_open_note(s_notes[index->row - 1].id);
+  }
 }
 
-static void main_load(Window *w) {
-  Layer *root = window_get_root_layer(w);
-  s_menu = menu_layer_create(layer_get_bounds(root));
-  menu_layer_set_callbacks(s_menu, NULL, (MenuLayerCallbacks){
-    .get_num_rows = menu_num_rows,
-    .get_cell_height = menu_cell_height,
-    .draw_row = menu_draw_row,
-    .select_click = menu_select,
+static void prv_main_load(Window *window) {
+  Layer *root = window_get_root_layer(window);
+  const GRect bounds = layer_get_bounds(root);
+
+  s_main_strip = prv_strip_create(root);
+
+  s_menu = menu_layer_create(
+      GRect(0, STRIP_HEIGHT, bounds.size.w, bounds.size.h - STRIP_HEIGHT));
+  menu_layer_set_callbacks(s_menu, NULL, (MenuLayerCallbacks) {
+    .get_num_rows = prv_menu_rows,
+    .get_cell_height = prv_menu_cell_height,
+    .draw_row = prv_menu_draw_row,
+    .select_click = prv_menu_select,
   });
   menu_layer_set_highlight_colors(s_menu, GColorBlack, GColorWhite);
-  menu_layer_set_click_config_onto_window(s_menu, w);
+  menu_layer_set_click_config_onto_window(s_menu, window);
   layer_add_child(root, menu_layer_get_layer(s_menu));
 }
 
-static void main_unload(Window *w) {
+static void prv_main_unload(Window *window) {
   menu_layer_destroy(s_menu);
+  layer_destroy(s_main_strip);
+  s_main_strip = NULL;
 }
 
-// ---------------------------------------------------------------------------
-// App lifecycle
-// ---------------------------------------------------------------------------
-static void init(void) {
-  pick_language();
-  load_notes();
-
-  app_message_register_inbox_received(inbox_received);
-  app_message_register_outbox_sent(outbox_sent);
-  app_message_register_outbox_failed(outbox_failed);
-  app_message_open(256, 1200);
-
-#if defined(PBL_TOUCH)
-  app_touch_navigation_enable(true);   // taps/swipes drive the menu and scroll views
-#endif
-
-  s_main_window = window_create();
-  window_set_window_handlers(s_main_window, (WindowHandlers){ .load = main_load, .unload = main_unload });
-  window_stack_push(s_main_window, true);
-
-  if (launch_reason() == APP_LAUNCH_QUICK_LAUNCH) {
-    s_quick_launch = true;
-    start_dictation(MODE_NEW, -1);
+// Called after any change to the notes: brings both screens up to date.
+static void prv_notes_changed(void) {
+  if (s_menu) {
+    menu_layer_reload_data(s_menu);
+  }
+  if (s_note_window) {
+    if (prv_find_note(s_note_id) < 0) {
+      // The note on screen was deleted (here or on the phone).
+      window_stack_remove(s_note_window, true);
+    } else {
+      prv_note_refresh();
+    }
   }
 }
 
-static void deinit(void) {
-  if (s_dictation) dictation_session_destroy(s_dictation);
+// ---------------------------------------------------------------------------
+// App start and stop
+// ---------------------------------------------------------------------------
+
+static void prv_init(void) {
+  const bool large_storage = persist_get_max_size() >= 64 * 1024;
+  s_text_budget = large_storage ? LARGE_STORAGE_TEXT_BUDGET : SMALL_STORAGE_TEXT_BUDGET;
+  s_max_notes = large_storage ? MAX_NOTES : SMALL_STORAGE_MAX_NOTES;
+  prv_load();
+
+  app_message_register_inbox_received(prv_inbox_received);
+  app_message_register_outbox_sent(prv_outbox_sent);
+  app_message_register_outbox_failed(prv_outbox_failed);
+  app_message_open(INBOX_SIZE, OUTBOX_SIZE);
+
+#if defined(PBL_TOUCH)
+  app_touch_navigation_enable(true);  // taps and swipes drive the list and notes
+#endif
+
+  s_main_window = window_create();
+  window_set_window_handlers(s_main_window, (WindowHandlers) {
+    .load = prv_main_load,
+    .unload = prv_main_unload,
+  });
+  window_stack_push(s_main_window, true);
+
+  // Update the clock once a minute (not every second, to save battery).
+  tick_timer_service_subscribe(MINUTE_UNIT, prv_tick_handler);
+
+  if (launch_reason() == APP_LAUNCH_QUICK_LAUNCH) {
+    s_quick_launch = true;
+    prv_start_dictation(true);
+  }
+}
+
+static void prv_deinit(void) {
+  tick_timer_service_unsubscribe();
+  if (s_dictation) {
+    dictation_session_destroy(s_dictation);
+  }
   window_destroy(s_main_window);
-  for (int i = 0; i < s_count; i++) free(s_notes[i].text);
+  for (int i = 0; i < s_count; i++) {
+    free(s_notes[i].text);
+  }
 }
 
 int main(void) {
-  init();
+  prv_init();
   app_event_loop();
-  deinit();
+  prv_deinit();
 }
