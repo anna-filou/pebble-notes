@@ -64,6 +64,7 @@
 #define KEY_REMINDERS 7        // settings from the phone: when to look for reminders
 #define KEY_REMIND_DEFAULT 8   // and the time for a day without one (minutes)
 #define KEY_DAY_START 9        // and the hour daytime starts, for "tomorrow at 2"
+#define KEY_SYNCED 10          // the phone has every note changed up to this time
 #define STORAGE_FORMAT 2
 #define KEY_NOTE_BASE 100
 
@@ -124,7 +125,7 @@ enum {
   CMD_DELETED = 4,  // watch -> phone: a note deleted on the watch
   CMD_END = 5,      // watch -> phone: that was all
   CMD_PUT = 6,      // phone -> watch: add this note, or replace it
-  CMD_REMOVE = 7,   // phone -> watch: delete this note
+  CMD_REMOVE = 7,   // phone -> watch: delete this note, or take it off the watch
   CMD_DONE = 8,     // phone -> watch: no more changes; we are in step
   CMD_REMIND = 9,   // watch -> phone: make this reminder
   CMD_REMINDED = 10,  // phone -> watch: COUNT says how it went (REMINDED_...)
@@ -154,10 +155,13 @@ typedef struct {
   char *text;
 } Note;
 
+// A note deleted on the watch, or moved to the phone only (when = 0): taken
+// off the watch to make room, but kept on the phone.
 typedef struct {
   uint32_t id;
   uint32_t when;
 } Deleted;
+#define MOVED_TO_PHONE 0
 
 static Note s_notes[MAX_NOTES];   // in list order: highest rank first
 static int s_count;
@@ -166,6 +170,7 @@ static int s_text_budget;
 
 static Deleted s_deleted[MAX_DELETED];  // oldest first
 static int s_deleted_count;
+static uint32_t s_synced;         // the phone has every note changed up to this
 
 // Tells the phone whether this is the same copy of the app it synced with
 // before. If the app is removed and installed again its notes are gone; a new
@@ -440,16 +445,31 @@ static void prv_load(void) {
     const int size = persist_read_data(KEY_DELETED, s_deleted, sizeof(s_deleted));
     s_deleted_count = size > 0 ? size / (int)sizeof(Deleted) : 0;
   }
+  if (persist_exists(KEY_SYNCED)) {
+    s_synced = (uint32_t)persist_read_int(KEY_SYNCED);
+  }
 }
 
-static void prv_remember_deleted(uint32_t id, uint32_t when) {
+// Returns false only when the list is full of notes moved to the phone.
+static bool prv_remember_deleted(uint32_t id, uint32_t when) {
   if (s_deleted_count == MAX_DELETED) {
-    // Full: forget the oldest. The phone still notices the note is gone.
-    memmove(&s_deleted[0], &s_deleted[1], (MAX_DELETED - 1) * sizeof(Deleted));
+    // Full: forget the oldest deletion. The phone still notices the note is
+    // gone. A note moved to the phone is never forgotten: the phone would
+    // take it as deleted.
+    int oldest = 0;
+    while (oldest < s_deleted_count && s_deleted[oldest].when == MOVED_TO_PHONE) {
+      oldest++;
+    }
+    if (oldest == s_deleted_count) {
+      return false;
+    }
+    memmove(&s_deleted[oldest], &s_deleted[oldest + 1],
+            (s_deleted_count - oldest - 1) * sizeof(Deleted));
     s_deleted_count--;
   }
   s_deleted[s_deleted_count++] = (Deleted) { .id = id, .when = when };
   prv_save_deleted();
+  return true;
 }
 
 static uint32_t prv_deleted_time(uint32_t id) {
@@ -467,23 +487,54 @@ static uint32_t prv_deleted_time(uint32_t id) {
 //
 // Each returns NULL on success, or a message to show.
 
-// Adds or replaces a note. Used for new notes on the watch and for notes sent
-// from the phone.
-static const char *prv_store_note(uint32_t id, uint32_t changed, uint32_t rank,
-                                  const char *text) {
-  const int len = prv_fit_utf8(text, MAX_TEXT_BYTES);
-  const int index = prv_find_note(id);
+static void prv_remove_note(int index);
+
+// Whether storing a note of len bytes (replacing the note at index, if any)
+// stays within the watch's limits.
+static bool prv_fits(int index, int len) {
   if (index < 0 && s_count >= s_max_notes) {
-    return "Too many notes.\nDelete one first.";
+    return false;
   }
-  // Space in use once this note is stored (replacing the old version, if any).
   int used_after = prv_text_used() + NOTE_HEADER_BYTES + len;
   if (index >= 0) {
     used_after -= NOTE_HEADER_BYTES + strlen(s_notes[index].text);
   }
-  if (used_after > s_text_budget) {
-    return "Watch storage full.\nDelete a note first.";
+  return used_after <= s_text_budget;
+}
+
+// Makes room for a note made or changed on the watch by moving the notes at
+// the bottom of the list to the phone only: they leave the watch, the phone
+// keeps them, and they come back when there is room. Only notes the phone
+// already has (changed up to s_synced) can go, and never the note being
+// stored or the one on screen.
+// Returns false if there is still no room.
+static bool prv_make_room(uint32_t id, int len) {
+  while (!prv_fits(prv_find_note(id), len)) {
+    int victim = -1;
+    for (int i = s_count - 1; i >= 0 && victim < 0; i--) {
+      const Note *note = &s_notes[i];
+      if (note->id != id && !(s_note_window && note->id == s_note_id) &&
+          note->changed <= s_synced) {
+        victim = i;
+      }
+    }
+    if (victim < 0 || !prv_remember_deleted(s_notes[victim].id, MOVED_TO_PHONE)) {
+      return false;
+    }
+    prv_remove_note(victim);
   }
+  return true;
+}
+
+// Adds or replaces a note. Used for new notes on the watch (make_room: true)
+// and for notes sent from the phone, which sends only what fits.
+static const char *prv_store_note(uint32_t id, uint32_t changed, uint32_t rank,
+                                  const char *text, bool make_room) {
+  const int len = prv_fit_utf8(text, MAX_TEXT_BYTES);
+  if (make_room ? !prv_make_room(id, len) : !prv_fits(prv_find_note(id), len)) {
+    return "Watch storage full.\nConnect your phone\nto make room.";
+  }
+  const int index = prv_find_note(id);
   char *copy = malloc(len + 1);
   if (!copy) {
     return "Out of memory.";
@@ -525,7 +576,7 @@ static const char *prv_add_note(const char *text) {
   while (prv_find_note(id) >= 0 || prv_deleted_time(id) != 0) {
     id++;
   }
-  const char *error = prv_store_note(id, (uint32_t)time(NULL), prv_top_rank(), text);
+  const char *error = prv_store_note(id, (uint32_t)time(NULL), prv_top_rank(), text, true);
   if (!error) {
     prv_request_sync();
   }
@@ -548,7 +599,7 @@ static const char *prv_append_note(uint32_t id, const char *text) {
     return "Out of memory.";
   }
   snprintf(joined, new_len + 1, "%s%s%s", old_text, APPEND_SEPARATOR, text);
-  const char *error = prv_store_note(id, (uint32_t)time(NULL), s_notes[index].rank, joined);
+  const char *error = prv_store_note(id, (uint32_t)time(NULL), s_notes[index].rank, joined, true);
   free(joined);
   if (!error) {
     prv_request_sync();
@@ -593,6 +644,13 @@ static bool prv_push_to_top(uint32_t id) {
 // wins), sends back what the watch is missing or should delete, and finishes
 // with "done". Every change on the watch starts the same exchange again.
 //
+// The phone keeps every note; the watch holds the top of the list, as much as
+// fits (s_max_notes notes, s_text_budget bytes). The phone sends only those,
+// and takes the rest off the watch without deleting them. When a new note
+// doesn't fit, the watch moves the bottom notes to the phone only itself
+// (prv_make_room) and tells the phone in its list of deletions, with time 0.
+// Notes come back to the watch when there is room again.
+//
 // The watch sends one message at a time and waits for each to arrive before
 // sending the next.
 
@@ -605,6 +663,7 @@ static int s_send_position;       // which message of the list goes next
 static int s_send_count;          // notes in the list being sent
 static int s_send_deleted;        // deletions in the list being sent
 static int s_send_retries;
+static uint32_t s_send_started;   // when BEGIN went: see s_synced
 static AppTimer *s_retry_timer;
 static AppTimer *s_reply_timer;
 
@@ -646,7 +705,8 @@ static void prv_schedule_retry(void) {
   }
 }
 
-// Message order: BEGIN, one NOTE per note, one DELETED per deletion, END.
+// Message order: BEGIN (with the watch's room), one NOTE per note, one
+// DELETED per deletion or note moved to the phone (time 0), END.
 static void prv_send_next(void) {
   if (s_sync_state != SYNC_SENDING) {
     return;
@@ -660,9 +720,13 @@ static void prv_send_next(void) {
   if (pos == 0) {
     s_send_count = s_count;
     s_send_deleted = s_deleted_count;
+    s_send_started = (uint32_t)time(NULL);
     dict_write_int32(out, MESSAGE_KEY_CMD, CMD_BEGIN);
     dict_write_int32(out, MESSAGE_KEY_COUNT, s_send_count);
     dict_write_uint32(out, MESSAGE_KEY_INSTALL_ID, s_install_id);
+    // How much the watch can hold, so the phone sends only what fits.
+    dict_write_int32(out, MESSAGE_KEY_ROOM_NOTES, s_max_notes);
+    dict_write_int32(out, MESSAGE_KEY_ROOM_BYTES, s_text_budget);
   } else if (pos <= s_send_count) {
     const Note *note = &s_notes[pos - 1];
     dict_write_int32(out, MESSAGE_KEY_CMD, CMD_NOTE);
@@ -742,10 +806,11 @@ static void prv_receive_put(uint32_t id, uint32_t changed, uint32_t rank,
       strcmp(s_notes[index].text, text) == 0) {
     return;  // already the same
   }
-  const char *error = prv_store_note(id, changed, rank, text);
+  const char *error = prv_store_note(id, changed, rank, text, false);
   if (error) {
-    APP_LOG(APP_LOG_LEVEL_WARNING, "Note from phone not stored: %s", error);
-    prv_show_message("Some notes from\nyour phone don’t\nfit on the watch.");
+    // The phone sends only what fits, but notes made here during the sync
+    // can take the room. The phone keeps the note; the next sync sorts it out.
+    APP_LOG(APP_LOG_LEVEL_WARNING, "Note from phone not stored: no room");
     return;
   }
   prv_notes_changed();
@@ -850,6 +915,11 @@ static void prv_inbox_received(DictionaryIterator *it, void *context) {
                 (s_deleted_count - known) * sizeof(Deleted));
         s_deleted_count -= known;
         prv_save_deleted();
+        // ...and has every note changed up to when the list was sent: those
+        // were in it, or came from the phone. If a note changed here during
+        // the sync (another sync follows), only those changed before.
+        s_synced = s_sync_again ? s_send_started - 1 : s_send_started;
+        persist_write_int(KEY_SYNCED, (int32_t)s_synced);
         prv_sync_finished();
       }
       break;
@@ -1144,13 +1214,13 @@ static void prv_show_success(const char *text) {
 // ---------------------------------------------------------------------------
 
 // Saves dictated or typed text: a new note, or the end of the open one.
-// Shows the error if there is one.
-static void prv_save_text(const char *text) {
+// Shows the error if there is one, and returns false.
+static bool prv_save_text(const char *text) {
   const char *error = s_dictating_new ? prv_add_note(text)
                                       : prv_append_note(s_note_id, text);
   if (error) {
     prv_show_message(error);
-    return;
+    return false;
   }
   prv_notes_changed();
   if (s_dictating_new) {
@@ -1158,6 +1228,7 @@ static void prv_save_text(const char *text) {
     menu_layer_set_selected_index(s_menu, (MenuIndex) { .section = 0, .row = 1 },
                                   MenuRowAlignCenter, false);
   }
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1293,8 +1364,8 @@ static void prv_reminder_done(void) {
 static void prv_reminder_as_note(const char *message) {
   prv_reminder_done();
   s_dictating_new = true;
-  prv_save_text(s_remind_text);
-  if (message) {
+  // If it can't be saved either, the error shows instead.
+  if (prv_save_text(s_remind_text) && message) {
     prv_open_message(message, MESSAGE_AS_NOTE);
   }
   prv_progress_close();

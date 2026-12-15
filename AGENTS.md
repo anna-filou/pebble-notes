@@ -130,6 +130,13 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
    all notes and recent deletions; the phone merges (later change wins) and
    sends back puts, removes and "done". A note's rank travels with it
    (`NOTE_RANK`) and is part of "later change wins"; lists sort by rank.
+   The phone keeps every note; the watch holds the top of the list, as much
+   as fits (`ROOM_NOTES`, `ROOM_BYTES` in BEGIN; `merge` in notes.js sends
+   only those, and takes the rest off the watch with REMOVE, which the watch
+   doesn't count as a deletion). A full watch makes room for a new note by
+   moving its bottom notes to the phone (`prv_make_room`), only those the
+   phone already has (changed up to `KEY_SYNCED`), and reports them as
+   deletions at time 0 (`MOVED_TO_PHONE`).
    Message names in `messageKeys`; command numbers must match in `main.c`
    and `index.js`.
 6. **Settings page**: one Clay textarea with every note, separated by lines

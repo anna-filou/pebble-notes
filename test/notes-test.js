@@ -297,4 +297,79 @@ test('merging twice changes nothing more', function() {
   assert.deepStrictEqual(Object.keys(s.notes).sort(), ['100', '200']);
 });
 
+// --- The watch holds as much as fits ----------------------------------------
+
+// Notes 1 (bottom) to n (top), ranked by id.
+function phoneNotes(s, n, onWatch) {
+  for (var id = 1; id <= n; id++) {
+    s.notes[id] = { id: id, changed: id, rank: id, text: 'N' + id, onWatch: onWatch };
+  }
+}
+function watchCopy(ids) {
+  return ids.map(function(id) { return { id: id, changed: id, rank: id, text: 'N' + id }; });
+}
+
+test('room: only the top notes that fit are sent, top first', function() {
+  var s = freshState();
+  phoneNotes(s, 5, false);
+  var out = rules.merge(s, { installId: 7, notes: [], deleted: [], room: { notes: 3, bytes: 1000 } });
+  assert.deepStrictEqual(out.put.map(function(n) { return n.id; }), [5, 4, 3]);
+  assert.strictEqual(Object.keys(s.notes).length, 5);   // the phone keeps all
+});
+
+test('room: notes below it are taken off the watch, not deleted', function() {
+  var s = freshState();
+  phoneNotes(s, 4, true);
+  var out = rules.merge(s, { installId: 7, notes: watchCopy([4, 3, 2, 1]), deleted: [],
+                             room: { notes: 2, bytes: 1000 } });
+  assert.deepStrictEqual(out.put, []);
+  assert.deepStrictEqual(out.remove, [{ id: 2, when: 2 }, { id: 1, when: 1 }]);
+  assert.strictEqual(s.notes[1].onWatch, false);
+  assert.strictEqual(s.deleted[1], undefined);
+  // Next sync: the watch doesn't have them, and they aren't counted as deleted.
+  out = rules.merge(s, { installId: 7, notes: watchCopy([4, 3]), deleted: [],
+                         room: { notes: 2, bytes: 1000 } });
+  assert.deepStrictEqual(out, { put: [], remove: [] });
+  assert.deepStrictEqual(Object.keys(s.notes).sort(), ['1', '2', '3', '4']);
+});
+
+test('room: counts bytes as the watch does (12 per note plus the text)', function() {
+  var s = freshState();
+  phoneNotes(s, 3, false);   // each note: 12 + 2 bytes
+  var out = rules.merge(s, { installId: 7, notes: [], deleted: [], room: { notes: 100, bytes: 28 } });
+  assert.deepStrictEqual(out.put.map(function(n) { return n.id; }), [3, 2]);
+});
+
+test('room: a note deleted on the watch makes room for the next one', function() {
+  var s = freshState();
+  phoneNotes(s, 3, false);
+  s.notes[3].onWatch = true;
+  s.notes[2].onWatch = true;
+  var out = rules.merge(s, { installId: 7, notes: watchCopy([3]), deleted: [{ id: 2, when: 50 }],
+                             room: { notes: 2, bytes: 1000 } });
+  assert.strictEqual(s.notes[2], undefined);
+  assert.deepStrictEqual(out.put.map(function(n) { return n.id; }), [1]);
+});
+
+test('moved to the phone by the watch (time 0): kept, not sent back while full', function() {
+  var s = freshState();
+  phoneNotes(s, 3, true);
+  // The watch made note 10 and moved note 1 off to make room.
+  var out = rules.merge(s, { installId: 7, notes: watchCopy([10, 3, 2]),
+                             deleted: [{ id: 1, when: 0 }], room: { notes: 3, bytes: 1000 } });
+  assert.deepStrictEqual(out, { put: [], remove: [] });
+  assert.strictEqual(s.notes[1].text, 'N1');
+  assert.strictEqual(s.notes[1].onWatch, false);
+  assert.strictEqual(s.notes[10].text, 'N10');
+});
+
+test('moved to the phone: sent back once there is room', function() {
+  var s = freshState();
+  phoneNotes(s, 3, true);
+  s.notes[1].onWatch = false;
+  var out = rules.merge(s, { installId: 7, notes: watchCopy([3, 2]), deleted: [],
+                             room: { notes: 3, bytes: 1000 } });
+  assert.deepStrictEqual(out.put.map(function(n) { return n.id; }), [1]);
+});
+
 console.log(passed + ' tests passed');

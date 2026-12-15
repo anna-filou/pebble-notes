@@ -22,6 +22,11 @@
 //     or deletion, and a newer deletion beats an older edit.
 //   - The phone sends back what the watch is missing or should delete, then
 //     "done".
+// The phone keeps every note; the watch holds the top of the list, as many
+// as fit (it says how much room it has). Notes below that stay on the phone
+// and on the settings page, and go back to the watch when there is room. A
+// watch that is full moves its bottom notes to the phone to make room for a
+// new one, and says so with a "deletion" at time 0.
 // Every change on the watch, and every Save on the settings page, starts the
 // same exchange again (if the watch app is open).
 
@@ -51,7 +56,7 @@ var CMD = {
   DELETED: 4,  // watch -> phone: a note deleted on the watch
   END: 5,      // watch -> phone: that was all
   PUT: 6,      // phone -> watch: add this note, or replace it
-  REMOVE: 7,   // phone -> watch: delete this note
+  REMOVE: 7,   // phone -> watch: delete this note, or take it off the watch
   DONE: 8,     // phone -> watch: no more changes; we are in step
   REMIND: 9,   // watch -> phone: make this reminder
   REMINDED: 10 // phone -> watch: COUNT says how it went (REMINDED_...)
@@ -218,7 +223,11 @@ function receiveSnapshot(snapshot) {
   state.lastSync = now();
   saveState(state);
 
+  // Removes first, to make room for the notes that follow.
   var messages = [];
+  toWatch.remove.forEach(function(gone) {
+    messages.push({ CMD: CMD.REMOVE, NOTE_ID: gone.id, NOTE_TIME: gone.when });
+  });
   toWatch.put.forEach(function(note) {
     messages.push({
       CMD: CMD.PUT,
@@ -227,9 +236,6 @@ function receiveSnapshot(snapshot) {
       NOTE_RANK: note.rank,
       NOTE_TEXT: note.text
     });
-  });
-  toWatch.remove.forEach(function(gone) {
-    messages.push({ CMD: CMD.REMOVE, NOTE_ID: gone.id, NOTE_TIME: gone.when });
   });
   messages.push({ CMD: CMD.DONE });
 
@@ -249,7 +255,8 @@ Pebble.addEventListener('ready', function() {
 Pebble.addEventListener('appmessage', function(e) {
   var p = e.payload || {};
   if (p.CMD === CMD.BEGIN) {
-    incoming = { installId: p.INSTALL_ID, notes: [], deleted: [] };
+    incoming = { installId: p.INSTALL_ID, notes: [], deleted: [],
+                 room: p.ROOM_NOTES ? { notes: p.ROOM_NOTES, bytes: p.ROOM_BYTES } : null };
   } else if (p.CMD === CMD.NOTE && incoming) {
     incoming.notes.push({ id: p.NOTE_ID, changed: p.NOTE_TIME, rank: p.NOTE_RANK,
                           text: p.NOTE_TEXT || '' });

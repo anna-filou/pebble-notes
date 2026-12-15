@@ -102,8 +102,8 @@ module.exports = [
         type: 'select',
         messageKey: 'DAY_START',
         label: 'Daytime starts at',
-        description: 'For a day and an hour without am or pm. With 9am, ' +
-                     '“tomorrow at 8” is 8pm; with 8am, it’s&nbsp;8am.',
+        description: 'If daytime starts at 9am and you say “tomorrow at 8”, ' +
+                     'that becomes tomorrow at&nbsp;8pm.',
         defaultValue: '9',
         options: [
           { label: '6am', value: '6' },

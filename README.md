@@ -126,6 +126,9 @@ the later change wins. A note deleted on one side is deleted on the other.
 
 ## Limits
 
+The phone keeps every note. The watch holds the top of the list, as much as
+it has room for:
+
 | Watch | Notes | Text in total |
 | --- | --- | --- |
 | Pebble Time 2, Pebble 2 Duo, Pebble Round 2 | 100 | about 20,000 characters |
@@ -133,6 +136,11 @@ the later change wins. A note deleted on one side is deleted on the other.
 
 A note holds up to 1,000 characters. The newer watches give each app 1 MB of
 storage; the older ones 4 KB.
+
+Notes below that stay on the phone, in the settings, where you can read and
+edit them as usual. When the watch is full, a new note goes to the top and
+the bottom note moves to the phone. When you delete notes on the watch, the
+next sync brings notes back from the phone to fill the room.
 
 Removing the app from the watch erases the watch's copy. The phone keeps its
 copy and sends it back when the app is installed again.

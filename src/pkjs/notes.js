@@ -6,6 +6,8 @@
 // its own (see test/notes-test.js).
 
 var MAX_TEXT_BYTES = 1000;  // longest note, in bytes (must match src/c/main.c)
+var NOTE_HEADER_BYTES = 12; // what the watch counts per note besides its text (same)
+var MOVED_TO_PHONE = 0;     // a "deletion" at time 0: moved off the watch for room
 
 // The line that separates two notes in the settings box.
 var SEPARATOR = '---';
@@ -298,12 +300,26 @@ function renumber(n, top) {
 }
 
 // Updates state and returns what to send to the watch:
-// { put: [note], remove: [{ id, when }] }.
+// { put: [note], remove: [{ id, when }] }, removes to be sent first.
+//
+// The phone keeps every note. The watch holds the top of the list, as much
+// as fits: snapshot.room = { notes, bytes } (no room given: everything).
+// Notes below that are taken off the watch with a remove at the watch's own
+// change time, which the watch doesn't count as a deletion. The watch also
+// moves notes to the phone itself when a new one doesn't fit, and reports
+// them as deletions at time 0 (MOVED_TO_PHONE).
 function merge(state, snapshot) {
   var watchNotes = {};
   snapshot.notes.forEach(function(note) { watchNotes[note.id] = note; });
   var watchDeleted = {};
-  snapshot.deleted.forEach(function(gone) { watchDeleted[gone.id] = gone.when; });
+  var movedToPhone = {};
+  snapshot.deleted.forEach(function(gone) {
+    if (gone.when === MOVED_TO_PHONE) {
+      movedToPhone[gone.id] = true;
+    } else {
+      watchDeleted[gone.id] = gone.when;
+    }
+  });
 
   // A different copy of the watch app (for example after it was removed and
   // installed again): the phone's notes are all new to it.
@@ -328,7 +344,9 @@ function merge(state, snapshot) {
     // The watch had this note last time but neither has it nor reports
     // deleting it (its list of deletions was full). Count it as deleted
     // around the last sync, so an edit on the phone since then still wins.
-    if (phoneNote && phoneNote.onWatch && !watchNote && watchGone === undefined) {
+    // (Unless the watch moved it to the phone to make room.)
+    if (phoneNote && phoneNote.onWatch && !watchNote && watchGone === undefined &&
+        !movedToPhone[id]) {
       watchGone = state.lastSync;
     }
 
@@ -378,6 +396,39 @@ function merge(state, snapshot) {
       }
     }
   });
+
+  // What fits on the watch: the top of the list, until a note doesn't fit.
+  var room = snapshot.room;
+  if (room) {
+    var onWatch = {};
+    var count = 0;
+    var bytes = 0;
+    var listed = Object.keys(state.notes).map(function(id) {
+      return state.notes[id];
+    }).sort(function(a, b) {
+      return rankOf(b) - rankOf(a) || b.id - a.id;
+    });
+    for (var i = 0; i < listed.length; i++) {
+      var size = NOTE_HEADER_BYTES + byteLength(listed[i].text);
+      if (count + 1 > room.notes || bytes + size > room.bytes) {
+        break;
+      }
+      onWatch[listed[i].id] = true;
+      count++;
+      bytes += size;
+    }
+    toWatch.put = toWatch.put.filter(function(note) { return onWatch[note.id]; });
+    listed.forEach(function(note) {
+      if (!onWatch[note.id]) {
+        note.onWatch = false;
+        var watchNote = watchNotes[note.id];
+        if (watchNote) {
+          toWatch.remove.push({ id: note.id, when: watchNote.changed });
+        }
+      }
+    });
+    toWatch.put.sort(function(a, b) { return rankOf(b) - rankOf(a) || b.id - a.id; });
+  }
 
   return toWatch;
 }
