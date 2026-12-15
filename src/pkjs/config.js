@@ -6,20 +6,26 @@
 // file as in 3 Tasks). The Download button is a stock Clay button; what it
 // does is set in page-script.js.
 
-module.exports = [
+// The text at the top. maxNotes is the most notes the watch holds (100, or
+// 30 on watches with 4 KB of storage); index.js fills it in when the page
+// opens. The span and the &nbsp; (a space that never breaks) only stop the
+// last line from ending with one word on its own; the text looks the same.
+function introText(maxNotes) {
+  return '<span style="display: block; text-wrap: pretty">' +
+    'Notes sync between the watch app and the settings. ' +
+    '“---” separates the notes. The phone keeps every note, and the watch ' +
+    'holds as many as fit, up to&nbsp;' + maxNotes + '.' +
+    '</span>';
+}
+
+var config = [
   {
     type: 'heading',
     defaultValue: 'Notes++'
   },
   {
     type: 'text',
-    // The span and the &nbsp; (a space that never breaks) only stop the last
-    // line from ending with one word on its own; the text looks the same.
-    defaultValue:
-      '<span style="display: block; text-wrap: pretty">' +
-      'Notes sync between the watch app and the settings. ' +
-      '“---” separates the&nbsp;notes.' +
-      '</span>'
+    defaultValue: introText(100)
   },
   {
     type: 'section',
@@ -120,3 +126,6 @@ module.exports = [
     defaultValue: 'Save'
   }
 ];
+
+config.introText = introText;
+module.exports = config;

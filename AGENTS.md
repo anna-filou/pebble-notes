@@ -93,6 +93,8 @@ resources/images/        - Launcher icon (25x25); action bar icons on a 17x16 ca
                            rendered 1:1 and made black on transparent); confirm_sequence.pdc: Pebble's confirmation
                            animation (pdc-sequence example, MIT), played on "Reminder set" (green);
                            saved_as_note.png: 80x80 note with a tick, drawn for "Saved as note"
+                           storage_warning.png: Pebble's 80x80 warning sign (PebbleOS Pebble_80x80_Generic_warning.svg,
+                           GENERIC_WARNING_LARGE, rendered 1:1), on error messages (grey)
 design/icons/candidates/ - Launcher icon candidates and the scripts that draw them
 screenshots/             - README screenshots (emery, clock set to 10:30)
 notes/                   - The owner's preferences and parked ideas

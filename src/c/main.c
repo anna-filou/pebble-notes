@@ -1027,17 +1027,18 @@ static char s_message_text[80];
 //   Pebble's pdc-sequence example; the same file as in PebbleOS);
 // - saved as a note (the reminder couldn't be set): the same layout on grey,
 //   with a note and a tick;
-// - other problems: white text on black.
+// - problems ("Watch storage full"): the same on grey, with the watch's own
+//   warning sign (PebbleOS GENERIC_WARNING_LARGE, Pebble_80x80_Generic_warning.svg).
 // As on the watch's own dialogs, the picture flies in from the left while
 // the window slides in, and the screen closes when the animation ends
-// (about 1.5 s); other messages stay MESSAGE_MS.
-typedef enum { MESSAGE_PLAIN, MESSAGE_SUCCESS, MESSAGE_AS_NOTE } MessageKind;
+// (about 1.5 s); the others stay MESSAGE_MS.
+typedef enum { MESSAGE_ERROR, MESSAGE_SUCCESS, MESSAGE_AS_NOTE } MessageKind;
 #define MESSAGE_MS 2500
 #define FLY_IN_MS 300  // the watch's own dialogs: kino_reel_transform_set_transform_duration
 #define PICTURE_SIZE 80
 static MessageKind s_message_kind;
 static GDrawCommandSequence *s_message_sequence;  // the star (success)
-static GBitmap *s_message_icon;                   // the note (saved as a note)
+static GBitmap *s_message_icon;                   // the note or the warning sign
 static Layer *s_message_picture;
 static Animation *s_message_player;  // plays the star and the fly-in in their own time
 static uint32_t s_message_elapsed;   // ms since the picture started
@@ -1099,54 +1100,60 @@ static void prv_message_player_stopped(Animation *animation, bool finished, void
 static void prv_message_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   const GRect bounds = layer_get_bounds(root);
-  const bool picture = s_message_kind != MESSAGE_PLAIN;
   // As on the watch's own dialogs: GOTHIC_28 on the large screens (emery,
   // gabbro), GOTHIC_24_BOLD on the others.
   const bool large = bounds.size.h >= 200;
-  const char *font = large && picture ? FONT_KEY_GOTHIC_28 : FONT_KEY_GOTHIC_24_BOLD;
+  const char *font = large ? FONT_KEY_GOTHIC_28 : FONT_KEY_GOTHIC_24_BOLD;
+  // Centred text can use more of the width on the small square screens.
+  const int margin = large ? TEXT_LEFT : PBL_IF_ROUND_ELSE(TEXT_LEFT, 4);
 
   s_message_layer = text_layer_create(
-      GRect(TEXT_LEFT, 0, bounds.size.w - 2 * TEXT_LEFT, bounds.size.h));
+      GRect(margin, 0, bounds.size.w - 2 * margin, bounds.size.h));
   text_layer_set_text(s_message_layer, s_message_text);
   text_layer_set_font(s_message_layer, fonts_get_system_font(font));
   text_layer_set_text_alignment(s_message_layer, GTextAlignmentCenter);
   text_layer_set_background_color(s_message_layer, GColorClear);
-  text_layer_set_text_color(s_message_layer, picture ? GColorBlack : GColorWhite);
-  const int text_height = text_layer_get_content_size(s_message_layer).h + 6;
-
-  int text_top = (bounds.size.h - text_height) / 2;
-  if (picture) {
-    // The watch's own dialogs put the picture 42 px from the top on large
-    // screens; on the others, picture and text are centred together.
-    const int gap = large ? 12 : 0;
-    const int top = large ? PBL_IF_ROUND_ELSE(48, 42)
-                          : (bounds.size.h - PICTURE_SIZE - gap - text_height) / 2;
-    s_message_origin = GPoint((bounds.size.w - PICTURE_SIZE) / 2, top);
-    if (s_message_kind == MESSAGE_SUCCESS) {
-      s_message_sequence =
-          gdraw_command_sequence_create_with_resource(RESOURCE_ID_CONFIRM_SEQUENCE);
-    } else {
-      s_message_icon = gbitmap_create_with_resource(RESOURCE_ID_SAVED_AS_NOTE);
-    }
-    // The star's sparkles fly up to 15 px above and 26 px right of its
-    // 80 x 80 box, and the fly-in starts off screen, so the layer covers the
-    // whole window.
-    s_message_picture = layer_create(bounds);
-    layer_set_update_proc(s_message_picture, prv_message_picture_update);
-    layer_add_child(root, s_message_picture);
-    s_message_elapsed = 0;
-    s_message_player = animation_create();
-    animation_set_duration(s_message_player, prv_message_picture_duration());
-    animation_set_curve(s_message_player, AnimationCurveLinear);
-    animation_set_implementation(s_message_player, &s_message_player_implementation);
-    animation_set_handlers(s_message_player, (AnimationHandlers) {
-      .stopped = prv_message_player_stopped,
-    }, NULL);
-    animation_schedule(s_message_player);
-    text_top = top + PICTURE_SIZE + gap;
+  text_layer_set_text_color(s_message_layer, GColorBlack);
+  int text_height = text_layer_get_content_size(s_message_layer).h + 6;
+  // Longer messages ("Watch storage full...") don't fit under the picture on
+  // the smaller screens in GOTHIC_24_BOLD: there, they take GOTHIC_18_BOLD.
+  if (!large && text_height > bounds.size.h - PICTURE_SIZE - 8) {
+    text_layer_set_font(s_message_layer, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD));
+    text_height = text_layer_get_content_size(s_message_layer).h + 6;
   }
+
+  // The watch's own dialogs put the picture 42 px from the top on large
+  // screens; on the others, picture and text are centred together.
+  const int gap = large ? 12 : 0;
+  const int top = large ? PBL_IF_ROUND_ELSE(48, 42)
+                        : (bounds.size.h - PICTURE_SIZE - gap - text_height) / 2;
+  s_message_origin = GPoint((bounds.size.w - PICTURE_SIZE) / 2, top);
+  if (s_message_kind == MESSAGE_SUCCESS) {
+    s_message_sequence =
+        gdraw_command_sequence_create_with_resource(RESOURCE_ID_CONFIRM_SEQUENCE);
+  } else {
+    s_message_icon = gbitmap_create_with_resource(s_message_kind == MESSAGE_AS_NOTE
+                                                  ? RESOURCE_ID_SAVED_AS_NOTE
+                                                  : RESOURCE_ID_STORAGE_WARNING);
+  }
+  // The star's sparkles fly up to 15 px above and 26 px right of its
+  // 80 x 80 box, and the fly-in starts off screen, so the layer covers the
+  // whole window.
+  s_message_picture = layer_create(bounds);
+  layer_set_update_proc(s_message_picture, prv_message_picture_update);
+  layer_add_child(root, s_message_picture);
+  s_message_elapsed = 0;
+  s_message_player = animation_create();
+  animation_set_duration(s_message_player, prv_message_picture_duration());
+  animation_set_curve(s_message_player, AnimationCurveLinear);
+  animation_set_implementation(s_message_player, &s_message_player_implementation);
+  animation_set_handlers(s_message_player, (AnimationHandlers) {
+    .stopped = prv_message_player_stopped,
+  }, NULL);
+  animation_schedule(s_message_player);
   layer_set_frame(text_layer_get_layer(s_message_layer),
-                  GRect(TEXT_LEFT, text_top, bounds.size.w - 2 * TEXT_LEFT, text_height));
+                  GRect(margin, top + PICTURE_SIZE + gap,
+                        bounds.size.w - 2 * margin, text_height));
   layer_add_child(root, text_layer_get_layer(s_message_layer));
   if (s_message_kind != MESSAGE_SUCCESS) {
     s_message_timer = app_timer_register(MESSAGE_MS, prv_message_timeout, NULL);
@@ -1187,12 +1194,11 @@ static void prv_open_message(const char *text, MessageKind kind) {
   strncpy(s_message_text, text, sizeof(s_message_text) - 1);
   s_message_text[sizeof(s_message_text) - 1] = '\0';
   s_message_window = window_create();
-  // Green, as on the watch's own confirmations; grey for "saved as a note";
-  // white on black-and-white watches.
+  // Green, as on the watch's own confirmations; grey for the rest; white on
+  // black-and-white watches.
   window_set_background_color(s_message_window,
       kind == MESSAGE_SUCCESS ? PBL_IF_COLOR_ELSE(GColorScreaminGreen, GColorWhite)
-      : kind == MESSAGE_AS_NOTE ? PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite)
-      : GColorBlack);
+                              : PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite));
   window_set_window_handlers(s_message_window, (WindowHandlers) {
     .load = prv_message_load,
     .unload = prv_message_unload,
@@ -1202,7 +1208,7 @@ static void prv_open_message(const char *text, MessageKind kind) {
 }
 
 static void prv_show_message(const char *text) {
-  prv_open_message(text, MESSAGE_PLAIN);
+  prv_open_message(text, MESSAGE_ERROR);
 }
 
 static void prv_show_success(const char *text) {

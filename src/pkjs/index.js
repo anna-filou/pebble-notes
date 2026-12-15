@@ -339,6 +339,15 @@ function insertReminder(id, at, title) {
 // ---------------------------------------------------------------------------
 
 // The gear icon was tapped: fill the box with the notes and show the page.
+// The most notes the watch holds: 100 where each app has 1 MB of storage
+// (Pebble Time 2, Pebble 2 Duo, Pebble Round 2), 30 on the older watches
+// (MAX_NOTES and SMALL_STORAGE_MAX_NOTES in main.c).
+function watchMaxNotes() {
+  var watch = Pebble.getActiveWatchInfo && Pebble.getActiveWatchInfo();
+  var platform = watch && watch.platform;
+  return ['basalt', 'chalk', 'diorite'].indexOf(platform) >= 0 ? 30 : 100;
+}
+
 Pebble.addEventListener('showConfiguration', function() {
   var state = loadState();
   var notes = sortedNotes(state);
@@ -352,6 +361,7 @@ Pebble.addEventListener('showConfiguration', function() {
   clay.setSettings('REMINDERS', String(state.settings.reminders));
   clay.setSettings('REMIND_DEFAULT', state.settings.remindDefault);
   clay.setSettings('DAY_START', String(state.settings.dayStart));
+  clayConfig[1].defaultValue = clayConfig.introText(watchMaxNotes());
   Pebble.openURL(clay.generateUrl());
 });
 

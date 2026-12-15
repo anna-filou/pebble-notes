@@ -1,7 +1,7 @@
 {
   "name": "notes-plus-plus",
   "author": "PET Projects",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "keywords": [
     "pebble-app"
   ],
@@ -79,6 +79,11 @@
           "type": "bitmap",
           "name": "SAVED_AS_NOTE",
           "file": "images/saved_as_note.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "STORAGE_WARNING",
+          "file": "images/storage_warning.png"
         },
         {
           "type": "raw",

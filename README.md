@@ -189,7 +189,7 @@ src/pkjs/page-script.js  button colours, full-width items, the Download button
 test/notes-test.js       tests for notes.js
 test/t9-test.c           tests for t9.c
 test/when-test.c         tests for when.c
-resources/images/        launcher icon, action bar icons (tick, note), bell, confirmation animation
+resources/images/        launcher icon, action bar icons (tick, note), bell, warning sign, confirmation animation
 design/icons/candidates/ launcher icon candidates and the scripts that draw them
 screenshots/             screenshots (emulator, clock set to 10:30)
 notes/                   preferences and ideas for later
@@ -204,7 +204,7 @@ STORE-CHECKLIST.md       what the Pebble store needs
   by an app called “Simple Notes”. No author was listed, but it’s likely
   [Simple Notes](https://apps.repebble.com/simple-notes_a34cb50e5ee0477abf0a4780)
   by [ciabattarichri](https://github.com/ciabattarichri).
-- The bell is Pebble's own notification icon, from
+- The bell and the warning sign are Pebble's own icons, from
   [PebbleOS](https://github.com/coredevices/PebbleOS) (Apache 2.0). The
   smiling star is Pebble's confirmation animation, from Pebble's
   [pdc-sequence](https://github.com/pebble-examples/pdc-sequence) example
