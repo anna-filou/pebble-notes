@@ -97,85 +97,70 @@ function similarity(a, b) {
 var EDIT_SIMILARITY = 0.5;
 
 // Works out what changed between the notes shown in the box (before) and the
-// notes in it after editing (after), both lists of texts.
-//   - Notes whose text is unchanged are found first, in order.
-//   - Between two unchanged notes, a removed text and an added text that are
-//     alike count as one note, edited. The most alike pairs are matched first.
-//   - Anything left over was deleted, or is new.
+// notes in it after editing (after), both lists of texts. Order doesn't
+// matter: the watch sorts notes by when they were made, so moving a note in
+// the box changes nothing.
+//   1. A text found unchanged is the same note.
+//   2. Of the rest, a removed text and an added text that are alike count as
+//      one note, edited. The most alike pairs are matched first.
+//   3. Anything left over was deleted, or is new.
 //
 // Returns { edits: [[beforeIndex, afterIndex]], deleted: [beforeIndex],
-//           added: [afterIndex] }.
+//           added: [afterIndex] }, each list in order.
 function diffNotes(before, after) {
-  // Longest common subsequence of identical texts.
-  var n = before.length;
-  var m = after.length;
-  var table = [];
-  for (var i = 0; i <= n; i++) {
-    table.push([]);
-    for (var j = 0; j <= m; j++) {
-      table[i].push(0);
-    }
-  }
-  for (i = n - 1; i >= 0; i--) {
-    for (j = m - 1; j >= 0; j--) {
-      table[i][j] = before[i] !== null && before[i] === after[j]
-          ? table[i + 1][j + 1] + 1
-          : Math.max(table[i + 1][j], table[i][j + 1]);
-    }
-  }
+  var usedBefore = {};
+  var usedAfter = {};
 
-  var result = { edits: [], deleted: [], added: [] };
-  var gapBefore = [];
-  var gapAfter = [];
-  function closeGap() {
-    var candidates = [];
-    gapBefore.forEach(function(b) {
-      gapAfter.forEach(function(a) {
-        var score = before[b] === null ? 0 : similarity(before[b], after[a]);
-        if (score >= EDIT_SIMILARITY) {
-          candidates.push({ before: b, after: a, score: score });
-        }
-      });
-    });
-    candidates.sort(function(x, y) { return y.score - x.score; });
-    var usedBefore = {};
-    var usedAfter = {};
-    candidates.forEach(function(c) {
-      if (!usedBefore[c.before] && !usedAfter[c.after]) {
-        usedBefore[c.before] = true;
-        usedAfter[c.after] = true;
-        result.edits.push([c.before, c.after]);
+  // 1. Unchanged texts. Two identical notes match one each.
+  after.forEach(function(text, a) {
+    for (var b = 0; b < before.length; b++) {
+      if (!usedBefore[b] && before[b] === text) {
+        usedBefore[b] = true;
+        usedAfter[a] = true;
+        return;
       }
-    });
-    gapBefore.forEach(function(b) {
-      if (!usedBefore[b]) {
-        result.deleted.push(b);
-      }
-    });
-    gapAfter.forEach(function(a) {
-      if (!usedAfter[a]) {
-        result.added.push(a);
-      }
-    });
-    gapBefore = [];
-    gapAfter = [];
-  }
-
-  i = 0;
-  j = 0;
-  while (i < n || j < m) {
-    if (i < n && j < m && before[i] !== null && before[i] === after[j]) {
-      closeGap();
-      i++;
-      j++;
-    } else if (j >= m || (i < n && table[i + 1][j] >= table[i][j + 1])) {
-      gapBefore.push(i++);
-    } else {
-      gapAfter.push(j++);
     }
-  }
-  closeGap();
-  result.added.sort(function(x, y) { return x - y; });
+  });
+
+  // 2. Edits.
+  var candidates = [];
+  before.forEach(function(oldText, b) {
+    if (usedBefore[b] || oldText === null) {
+      return;
+    }
+    after.forEach(function(newText, a) {
+      if (usedAfter[a]) {
+        return;
+      }
+      var score = similarity(oldText, newText);
+      if (score >= EDIT_SIMILARITY) {
+        candidates.push({ before: b, after: a, score: score });
+      }
+    });
+  });
+  candidates.sort(function(x, y) { return y.score - x.score; });
+  var edits = [];
+  candidates.forEach(function(c) {
+    if (!usedBefore[c.before] && !usedAfter[c.after]) {
+      usedBefore[c.before] = true;
+      usedAfter[c.after] = true;
+      edits.push([c.before, c.after]);
+    }
+  });
+  edits.sort(function(x, y) { return x[0] - y[0]; });
+
+  // 3. Deleted and new.
+  var result = { edits: edits, deleted: [], added: [] };
+  before.forEach(function(text, b) {
+    if (!usedBefore[b]) {
+      result.deleted.push(b);
+    }
+  });
+  after.forEach(function(text, a) {
+    if (!usedAfter[a]) {
+      result.added.push(a);
+    }
+  });
   return result;
 }
 

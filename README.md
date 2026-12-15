@@ -4,11 +4,12 @@ Voice notes for Pebble, kept in step with your phone. Dictate a note on the
 watch, then read, edit or download it on your phone, or write a note on the
 phone and read it on the watch.
 
-![The list of notes, a note, and the settings page](screenshots/emery_1_list.png)
+<img src="screenshots/emery_1_list.png" alt="The list of notes" width="200"> <img src="screenshots/emery_2_note.png" alt="A note" width="200"> <img src="screenshots/emery_3_actions.png" alt="Append or delete" width="200">
 
 ## How it works
 
-- **+ New note** opens dictation. The note is saved on the watch.
+- The **+** at the top of the list opens dictation. The note is saved on the
+  watch. Each note in the list shows its first lines.
 - Open a note to read it in full. SELECT gives **Append (dictate)**, which
   adds to the note on a new line, and **Delete**.
 - The time and date are always shown at the top of the screen.
@@ -22,8 +23,13 @@ phone and read it on the watch.
 Open the app's settings in the Pebble phone app. All notes are in one text
 box, newest first, with a line of three dashes (`---`) between notes.
 
-- Edit or delete any note, or write a new one, then press **Save**.
+- Edit or delete any note, or write a new one, then press **Save**. New
+  notes go to the top; moving notes around in the box changes nothing.
 - **Download as .txt** saves the box's text as a file.
+- **List on the watch:** how many lines of each note the list shows (1, 2
+  or 3), and whether it shows the date.
+
+<img src="screenshots/phone_settings.png" alt="The settings page" width="300">
 
 The watch and the phone each keep a copy of every note, so the watch works
 without the phone. They catch up whenever Notes++ is open on the watch and
@@ -75,8 +81,8 @@ src/pkjs/textarea.js     multi-line text box for the settings page
 src/pkjs/page-script.js  button colours and the Download button
 test/notes-test.js       tests for notes.js
 resources/images/        launcher icon
-design/icons/            launcher icon candidates and the script that draws them
-screenshots/             screenshots
+design/icons/candidates/ launcher icon candidates and the scripts that draw them
+screenshots/             screenshots (emulator, clock set to 10:30)
 notes/                   preferences
 ```
 

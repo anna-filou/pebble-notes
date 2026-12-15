@@ -73,6 +73,27 @@ test('typo fix and deletion elsewhere', function() {
   assert.deepStrictEqual(d.added, []);
 });
 
+test('moving notes around changes nothing', function() {
+  var d = rules.diffNotes(['a note', 'b note', 'c note'], ['c note', 'a note', 'b note']);
+  assert.deepStrictEqual(d, { edits: [], deleted: [], added: [] });
+});
+
+test('moved and edited, with a new note', function() {
+  var d = rules.diffNotes(
+      ['Call the dentist about Thursday', 'Buy oat milk and bread on the way home', 'Ideas for the garden'],
+      ['Call the dentist about moving Thursday to next week', 'Ideas for the garden',
+       'Buy oat milk and bread on the way home', 'Book title: The Overstory']);
+  assert.deepStrictEqual(d.edits, [[0, 0]]);
+  assert.deepStrictEqual(d.deleted, []);
+  assert.deepStrictEqual(d.added, [3]);
+});
+
+test('two identical notes, one deleted', function() {
+  var d = rules.diffNotes(['same', 'same'], ['same']);
+  assert.deepStrictEqual(d.deleted, [1]);
+  assert.deepStrictEqual(d.added, []);
+});
+
 test('everything deleted', function() {
   var d = rules.diffNotes(['a', 'b'], []);
   assert.deepStrictEqual(d.deleted, [0, 1]);
