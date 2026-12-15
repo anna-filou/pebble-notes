@@ -15,7 +15,7 @@ becomes a timeline reminder instead.
   <tr>
     <td align="center"><img src="screenshots/emery_5_reminder.png" alt="A reminder" width="200"><br>A reminder</td>
     <td align="center"><img src="screenshots/emery_6_reminder_set.png" alt="Reminder set" width="200"><br>Reminder set</td>
-    <td align="center"><img src="screenshots/emery_7_saved_as_note.png" alt="Couldn’t set the reminder, so it was saved as a note" width="200"><br>No phone: saved as a note</td>
+    <td align="center"><img src="screenshots/emery_7_saved_as_note.png" alt="Couldn’t set the reminder, so it was saved as a note" width="200"><br>Saved as a note instead</td>
   </tr>
 </table>
 
