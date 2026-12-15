@@ -232,6 +232,58 @@ test('reinstalled watch app (new install id): phone notes are all sent, none del
   assert.strictEqual(s.installId, 8);
 });
 
+test('a note without a place takes its date as its place', function() {
+  assert.strictEqual(rules.rankOf({ id: 100 }), 100);
+  assert.strictEqual(rules.rankOf({ id: 100, rank: 5 }), 5);
+  var s = freshState();
+  var out = rules.merge(s, { installId: 7, notes: [{ id: 100, changed: 100, text: 'A' }],
+                             deleted: [] });
+  assert.strictEqual(s.notes[100].rank, 100);
+  assert.deepStrictEqual(out.put, []);
+});
+
+test('a note moved on the watch keeps its date and moves on the phone', function() {
+  var s = freshState();
+  s.notes[100] = { id: 100, changed: 100, rank: 100, text: 'A', onWatch: true };
+  rules.merge(s, { installId: 7, notes: [{ id: 100, changed: 300, rank: 900, text: 'A' }],
+                   deleted: [] });
+  assert.strictEqual(s.notes[100].rank, 900);
+  assert.strictEqual(s.notes[100].id, 100);
+});
+
+test('a note moved on the phone is sent to the watch', function() {
+  var s = freshState();
+  s.notes[100] = { id: 100, changed: 300, rank: 900, text: 'A', onWatch: true };
+  var out = rules.merge(s, { installId: 7, notes: [{ id: 100, changed: 100, rank: 100, text: 'A' }],
+                             deleted: [] });
+  assert.strictEqual(out.put.length, 1);
+  assert.strictEqual(out.put[0].rank, 900);
+});
+
+test('places: notes already in order keep theirs', function() {
+  assert.deepStrictEqual(rules.placeRanks([50, 40, 30], 1000), [50, 40, 30]);
+});
+
+test('places: a note moved to the top changes only its own', function() {
+  assert.deepStrictEqual(rules.placeRanks([10, 50, 40, 30], 1000), [1000, 50, 40, 30]);
+});
+
+test('places: a note moved down goes between its new neighbours', function() {
+  assert.deepStrictEqual(rules.placeRanks([40, 30, 50, 20], 1000), [40, 30, 25, 20]);
+  assert.deepStrictEqual(rules.placeRanks([40, 30, 20, 50], 1000), [40, 30, 20, 10]);
+});
+
+test('places: new notes go where they are in the box', function() {
+  assert.deepStrictEqual(rules.placeRanks([undefined, 50, 40], 1000), [1000, 50, 40]);
+  assert.deepStrictEqual(rules.placeRanks([50, undefined, 40], 1000), [50, 45, 40]);
+  assert.deepStrictEqual(rules.placeRanks([undefined, undefined], 1000), [1001, 1000]);
+});
+
+test('places: without room between neighbours, all are numbered again', function() {
+  var ranks = rules.placeRanks([5, 4, undefined, 3], 1000);
+  assert.deepStrictEqual(ranks, [1000, 999, 998, 997]);
+});
+
 test('merging twice changes nothing more', function() {
   var s = freshState();
   s.notes[200] = { id: 200, changed: 200, text: 'P', onWatch: false };

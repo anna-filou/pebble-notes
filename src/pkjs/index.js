@@ -59,7 +59,9 @@ var STORAGE_KEY = 'notes-plus-plus-state';
 // The notes, as stored on the phone
 // ---------------------------------------------------------------------------
 //
-// state.notes      { id: { id, changed, text, onWatch } }
+// state.notes      { id: { id, changed, rank, text, onWatch } }
+//                  id: when the note was made (its date); rank: its place
+//                  in the list, the highest at the top
 //                  onWatch: the watch had this note the last time it sent
 //                  its notes
 // state.deleted    { id: when }, notes deleted on either side
@@ -77,6 +79,11 @@ function loadState() {
       state.settings = state.settings || defaultSettings();
       state.shown = (state.shown || []).filter(function(note) {
         return note && typeof note === 'object';
+      });
+      // Saved before 1.4: notes were in date order, so their date is their
+      // place.
+      Object.keys(state.notes).forEach(function(id) {
+        state.notes[id].rank = noteRules.rankOf(state.notes[id]);
       });
       return state;
     }
@@ -105,15 +112,15 @@ function now() {
   return Math.floor(Date.now() / 1000);
 }
 
-// The notes, newest first, as on the watch.
+// The notes in list order: highest rank first, then newest first.
 function sortedNotes(state) {
   return Object.keys(state.notes).map(function(id) {
     return state.notes[id];
-  }).sort(function(a, b) { return b.id - a.id; });
+  }).sort(function(a, b) {
+    return noteRules.rankOf(b) - noteRules.rankOf(a) || b.id - a.id;
+  });
 }
 
-// An id for a note made on the phone: the current time, or the next free
-// number if that is taken.
 // The first free id at or after a time. A note's id is when it was made.
 function freeId(state, when) {
   var id = when;
@@ -123,6 +130,7 @@ function freeId(state, when) {
   return id;
 }
 
+// An id for a note made on the phone now.
 function newId(state) {
   return freeId(state, now());
 }
@@ -183,6 +191,7 @@ function receiveSnapshot(snapshot) {
       CMD: CMD.PUT,
       NOTE_ID: note.id,
       NOTE_TIME: note.changed,
+      NOTE_RANK: note.rank,
       NOTE_TEXT: note.text
     });
   });
@@ -209,7 +218,8 @@ Pebble.addEventListener('appmessage', function(e) {
   if (p.CMD === CMD.BEGIN) {
     incoming = { installId: p.INSTALL_ID, notes: [], deleted: [] };
   } else if (p.CMD === CMD.NOTE && incoming) {
-    incoming.notes.push({ id: p.NOTE_ID, changed: p.NOTE_TIME, text: p.NOTE_TEXT || '' });
+    incoming.notes.push({ id: p.NOTE_ID, changed: p.NOTE_TIME, rank: p.NOTE_RANK,
+                          text: p.NOTE_TEXT || '' });
   } else if (p.CMD === CMD.DELETED && incoming) {
     incoming.deleted.push({ id: p.NOTE_ID, when: p.NOTE_TIME });
   } else if (p.CMD === CMD.END && incoming) {
@@ -269,6 +279,7 @@ Pebble.addEventListener('webviewclosed', function(e) {
       shown.map(function(note) { return note.text; }), after);
   var time = now();
   var moved = 0;
+  var boxIds = [];  // the id of each note in the box, from the top
 
   // The date typed above a note, in seconds, or null if there is none.
   function typedDate(entry) {
@@ -279,26 +290,35 @@ Pebble.addEventListener('webviewclosed', function(e) {
     var id = shown[pair[0]].id;
     var entry = entries[pair[1]];
     var old = state.notes[id];
+    var rank = old ? noteRules.rankOf(old) : undefined;
     var when = typedDate(entry);
     if (when !== null && entry.date !== noteRules.dateLine(id)) {
-      // The date was changed. Notes are named and sorted by when they were
-      // made, so the note gets a new id for its new date, and the old id
-      // is recorded as deleted (the watch then does the same).
+      // The date was changed. A note's id is its date, so the note gets a
+      // new id, keeping its place, and the old id is recorded as deleted
+      // (the watch then does the same).
       if (old) {
         delete state.notes[id];
       }
       state.deleted[id] = time;
       var movedId = freeId(state, when);
-      state.notes[movedId] = { id: movedId, changed: time, text: entry.text, onWatch: false };
+      state.notes[movedId] = { id: movedId, changed: time, rank: rank, text: entry.text,
+                               onWatch: false };
+      boxIds[pair[1]] = movedId;
       moved++;
-    } else if (shown[pair[0]].text !== entry.text) {
-      state.notes[id] = {
-        id: id,
-        changed: time,
-        text: entry.text,
-        onWatch: old ? old.onWatch : false
-      };
-      delete state.deleted[id];
+    } else if (!old && shown[pair[0]].text === entry.text) {
+      // Deleted on the watch while the page was open, and not changed here.
+    } else {
+      if (shown[pair[0]].text !== entry.text) {
+        state.notes[id] = {
+          id: id,
+          changed: time,
+          rank: rank,
+          text: entry.text,
+          onWatch: old ? old.onWatch : false
+        };
+        delete state.deleted[id];
+      }
+      boxIds[pair[1]] = id;
     }
   });
   changes.deleted.forEach(function(index) {
@@ -308,26 +328,44 @@ Pebble.addEventListener('webviewclosed', function(e) {
       state.deleted[id] = time;
     }
   });
-  // New notes. One with a date above it is made at that date. The others are
-  // made now, in box order from the top: the first gets the newest id, so
-  // they keep their order on the watch.
-  var undated = [];
+  // New notes: dated by the line above them, or now.
   changes.added.forEach(function(index) {
     var when = typedDate(entries[index]);
-    if (when === null) {
-      undated.push(index);
-      return;
-    }
-    var id = freeId(state, when);
+    var id = when === null ? newId(state) : freeId(state, when);
     state.notes[id] = { id: id, changed: time, text: entries[index].text, onWatch: false };
+    boxIds[index] = id;
   });
-  undated.reverse().forEach(function(index) {
-    var id = newId(state);
-    state.notes[id] = { id: id, changed: time, text: entries[index].text, onWatch: false };
+
+  // The order of the box is the order of the list. Notes that are out of
+  // place (moved in the box, or new) get a new rank.
+  var top = time;
+  Object.keys(state.notes).forEach(function(id) {
+    var rank = state.notes[id].rank;
+    if (typeof rank === 'number' && rank >= top) {
+      top = rank + 1;
+    }
+  });
+  var inBox = boxIds.filter(function(id) {
+    return id !== undefined && state.notes[id];
+  });
+  var ranks = noteRules.placeRanks(inBox.map(function(id) {
+    return state.notes[id].rank;
+  }), top);
+  var reordered = 0;
+  inBox.forEach(function(id, i) {
+    var note = state.notes[id];
+    if (note.rank !== ranks[i]) {
+      if (typeof note.rank === 'number') {
+        reordered++;
+      }
+      note.rank = ranks[i];
+      note.changed = time;
+    }
   });
 
   saveState(state);
-  console.log('Saved: ' + changes.edits.length + ' edited, ' + moved + ' moved, ' +
+  console.log('Saved: ' + changes.edits.length + ' edited, ' + moved + ' redated, ' +
+              reordered + ' reordered, ' +
               changes.deleted.length + ' deleted, ' + changes.added.length + ' new');
   sayHello();  // syncs now if the watch app is open
 });

@@ -48,7 +48,7 @@ function dateLine(id) {
          two(date.getMinutes());
 }
 
-// The settings box's text: the notes, newest first, each under the date it
+// The settings box's text: the notes in list order, each under the date it
 // was made, with a "---" line between each two.
 function boxText(notes) {
   return notes.map(function(note) {
@@ -216,6 +216,87 @@ function diffNotes(before, after) {
 // ---------------------------------------------------------------------------
 
 // snapshot: { installId, notes: [{ id, changed, text }], deleted: [{ id, when }] }
+// A note's place in the list: the highest is at the top. Notes from before
+// version 1.4 have none and take their date (id), which was their order.
+function rankOf(note) {
+  return typeof note.rank === 'number' ? note.rank : Number(note.id);
+}
+
+// The places for the notes in the box, from the top, so they show in that
+// order: ranks[i] is the current rank of the i-th note, or undefined for a
+// new one; top is a rank above every note. Returns the new ranks. It changes
+// as few as it can, since each change is a message to the watch: the longest
+// run of notes already in order keeps its ranks, and the others get ranks
+// between their new neighbours.
+function placeRanks(ranks, top) {
+  var n = ranks.length;
+  // The longest run (not necessarily together) of known ranks that already
+  // go down the box: best[i] is its length ending at i, from[i] the note
+  // before it.
+  var best = [];
+  var from = [];
+  var end = -1;
+  for (var i = 0; i < n; i++) {
+    best[i] = 0;
+    from[i] = -1;
+    if (typeof ranks[i] !== 'number') {
+      continue;
+    }
+    best[i] = 1;
+    for (var j = 0; j < i; j++) {
+      if (best[j] > 0 && ranks[j] > ranks[i] && best[j] + 1 > best[i]) {
+        best[i] = best[j] + 1;
+        from[i] = j;
+      }
+    }
+    if (end < 0 || best[i] > best[end]) {
+      end = i;
+    }
+  }
+  var keep = [];
+  for (i = end; i >= 0; i = from[i]) {
+    keep[i] = true;
+  }
+
+  var result = ranks.slice();
+  var start = 0;  // first note of the run of notes to place
+  for (i = 0; i <= n; i++) {
+    if (i < n && !keep[i]) {
+      continue;
+    }
+    var count = i - start;  // notes start .. i-1 need ranks
+    if (count > 0) {
+      var low = i < n ? ranks[i] : 0;
+      if (start === 0) {
+        // At the top: just above the note below, or at top.
+        var base = Math.max(top, low + 1);
+        for (j = 0; j < count; j++) {
+          result[start + j] = base + count - 1 - j;
+        }
+      } else {
+        var high = ranks[start - 1];
+        if (high - low - 1 < count) {
+          return renumber(n, top);  // no room: rare, as ranks are times
+        }
+        for (j = 0; j < count; j++) {
+          result[start + j] = high - Math.floor((j + 1) * (high - low) / (count + 1));
+        }
+      }
+    }
+    start = i + 1;
+  }
+  return result;
+}
+
+// Every note a new rank, from top down.
+function renumber(n, top) {
+  var result = [];
+  for (var i = 0; i < n; i++) {
+    result.push(Math.max(top, n) - i);
+  }
+  return result;
+}
+
 // Updates state and returns what to send to the watch:
 // { put: [note], remove: [{ id, when }] }.
 function merge(state, snapshot) {
@@ -285,13 +366,14 @@ function merge(state, snapshot) {
       var note = {
         id: Number(id),
         changed: best.note.changed,
+        rank: rankOf(best.note),
         text: best.note.text,
         onWatch: !!watchNote
       };
       state.notes[id] = note;
       delete state.deleted[id];
       if (!watchNote || watchNote.changed !== note.changed ||
-          watchNote.text !== note.text) {
+          rankOf(watchNote) !== note.rank || watchNote.text !== note.text) {
         toWatch.put.push(note);
       }
     }
@@ -312,5 +394,7 @@ module.exports = {
   parseBoxEntries: parseBoxEntries,
   similarity: similarity,
   diffNotes: diffNotes,
+  rankOf: rankOf,
+  placeRanks: placeRanks,
   merge: merge
 };

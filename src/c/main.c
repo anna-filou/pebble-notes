@@ -1,8 +1,10 @@
 // Notes++ - voice notes on the watch, kept in step with the phone.
 //
-// The main screen lists the notes, newest first, under a strip that shows the
+// The main screen lists the notes, in their order, under a strip that shows the
 // time and the date. The "+" starts dictation. Opening a note shows it in
 // full; SELECT on it offers "Append (dictate)", "Push to top" and "Delete".
+// Notes are listed in their own order (rank), not by date: new notes and
+// pushed notes go to the top, and the phone can reorder them.
 // On a touch screen, a keypad (keyboard.c) takes over if dictation fails or
 // is cancelled.
 //
@@ -41,15 +43,20 @@
 // Each stored value holds at most 256 bytes, so a note is split across up to
 // four values ("chunks"). A note lives in a numbered slot; slot N uses keys
 // 100 + 4N to 100 + 4N + 3. The chunks hold, in order: the note's id (4
-// bytes), the time it was last changed (4 bytes), then its text.
+// bytes), the time it was last changed (4 bytes), its place in the list (4
+// bytes), then its text. Versions before 1.4 had no place; their notes are
+// converted the first time 1.4 runs (KEY_FORMAT).
 
 #define CHUNK_SIZE PERSIST_DATA_MAX_LENGTH
 #define CHUNKS_PER_NOTE 4      // 4 x 256 bytes is enough for 8 + 1000
-#define NOTE_HEADER_BYTES 8
+#define NOTE_HEADER_BYTES 12
+#define OLD_NOTE_HEADER_BYTES 8   // before 1.4: no place in the list
 #define KEY_DELETED 2          // notes deleted here that the phone hasn't seen yet
 #define KEY_INSTALL_ID 3       // a random number, made the first time the app runs
 #define KEY_SHOW_DATE 4        // settings from the phone: show dates in the list
 #define KEY_PREVIEW_LINES 5    // and how many lines of each note the list shows
+#define KEY_FORMAT 6           // 2 once notes are stored with their place
+#define STORAGE_FORMAT 2
 #define KEY_NOTE_BASE 100
 
 #define MAX_DELETED 30         // deletions remembered until the phone has them
@@ -116,8 +123,9 @@ enum {
 // ---------------------------------------------------------------------------
 
 typedef struct {
-  uint32_t id;       // when the note was created; also its name on the phone
+  uint32_t id;       // when the note was created (its date); also its name on the phone
   uint32_t changed;  // when it was last changed, on either side
+  uint32_t rank;     // its place in the list: the highest is at the top
   int slot;          // where it is stored
   char *text;
 } Note;
@@ -127,7 +135,7 @@ typedef struct {
   uint32_t when;
 } Deleted;
 
-static Note s_notes[MAX_NOTES];   // newest first
+static Note s_notes[MAX_NOTES];   // in list order: highest rank first
 static int s_count;
 static int s_max_notes;
 static int s_text_budget;
@@ -253,6 +261,7 @@ static bool prv_write_note(const Note *note) {
   }
   memcpy(buffer, &note->id, 4);
   memcpy(buffer + 4, &note->changed, 4);
+  memcpy(buffer + 8, &note->rank, 4);
   memcpy(buffer + NOTE_HEADER_BYTES, note->text, text_len);
 
   bool ok = true;
@@ -286,13 +295,15 @@ static void prv_save_deleted(void) {
 }
 
 // Reads one slot into a new note. Returns false if the slot is empty.
-static bool prv_read_slot(int slot, Note *note) {
+// header_bytes is NOTE_HEADER_BYTES, or OLD_NOTE_HEADER_BYTES for notes
+// stored before 1.4, which take their place from their date.
+static bool prv_read_slot(int slot, Note *note, int header_bytes) {
   int total = 0;
   for (int c = 0; c < CHUNKS_PER_NOTE && persist_exists(prv_chunk_key(slot, c));
        c++) {
     total += persist_get_size(prv_chunk_key(slot, c));
   }
-  if (total < NOTE_HEADER_BYTES) {
+  if (total < header_bytes) {
     return false;
   }
   uint8_t *buffer = malloc(total);
@@ -308,7 +319,7 @@ static bool prv_read_slot(int slot, Note *note) {
     }
     offset += n;
   }
-  const int text_len = offset - NOTE_HEADER_BYTES;
+  const int text_len = offset - header_bytes;
   char *text = text_len >= 0 ? malloc(text_len + 1) : NULL;
   if (!text) {
     free(buffer);
@@ -316,7 +327,12 @@ static bool prv_read_slot(int slot, Note *note) {
   }
   memcpy(&note->id, buffer, 4);
   memcpy(&note->changed, buffer + 4, 4);
-  memcpy(text, buffer + NOTE_HEADER_BYTES, text_len);
+  if (header_bytes == NOTE_HEADER_BYTES) {
+    memcpy(&note->rank, buffer + 8, 4);
+  } else {
+    note->rank = note->id;
+  }
+  memcpy(text, buffer + header_bytes, text_len);
   text[text_len] = '\0';
   note->text = text;
   note->slot = slot;
@@ -324,10 +340,12 @@ static bool prv_read_slot(int slot, Note *note) {
   return true;
 }
 
-// Puts a note in the list, keeping the newest first.
+// Puts a note in the list, in its place: highest rank first (the newest
+// first, at equal ranks).
 static void prv_insert_sorted(Note note) {
   int at = 0;
-  while (at < s_count && s_notes[at].id > note.id) {
+  while (at < s_count && (s_notes[at].rank > note.rank ||
+                          (s_notes[at].rank == note.rank && s_notes[at].id > note.id))) {
     at++;
   }
   for (int i = s_count; i > at; i--) {
@@ -337,13 +355,37 @@ static void prv_insert_sorted(Note note) {
   s_count++;
 }
 
+// Takes a note out of the list without deleting it (to move it).
+static Note prv_take_out(int index) {
+  const Note note = s_notes[index];
+  for (int i = index; i < s_count - 1; i++) {
+    s_notes[i] = s_notes[i + 1];
+  }
+  s_count--;
+  return note;
+}
+
+// The rank that puts a note above all the others.
+static uint32_t prv_top_rank(void) {
+  const uint32_t now = (uint32_t)time(NULL);
+  return (s_count > 0 && s_notes[0].rank >= now) ? s_notes[0].rank + 1 : now;
+}
+
 static void prv_load(void) {
+  const bool old_format = persist_read_int(KEY_FORMAT) != STORAGE_FORMAT;
   s_count = 0;
   for (int slot = 0; slot < MAX_NOTES && s_count < MAX_NOTES; slot++) {
     Note note;
-    if (prv_read_slot(slot, &note)) {
+    if (prv_read_slot(slot, &note, old_format ? OLD_NOTE_HEADER_BYTES : NOTE_HEADER_BYTES)) {
       prv_insert_sorted(note);
     }
+  }
+  if (old_format) {
+    // Stored by an earlier version: write every note again with its place.
+    for (int i = 0; i < s_count; i++) {
+      prv_write_note(&s_notes[i]);
+    }
+    persist_write_int(KEY_FORMAT, STORAGE_FORMAT);
   }
   if (persist_exists(KEY_INSTALL_ID)) {
     s_install_id = (uint32_t)persist_read_int(KEY_INSTALL_ID);
@@ -391,7 +433,7 @@ static uint32_t prv_deleted_time(uint32_t id) {
 
 // Adds or replaces a note. Used for new notes on the watch and for notes sent
 // from the phone.
-static const char *prv_store_note(uint32_t id, uint32_t changed,
+static const char *prv_store_note(uint32_t id, uint32_t changed, uint32_t rank,
                                   const char *text) {
   const int len = prv_fit_utf8(text, MAX_TEXT_BYTES);
   const int index = prv_find_note(id);
@@ -413,17 +455,18 @@ static const char *prv_store_note(uint32_t id, uint32_t changed,
   memcpy(copy, text, len);
   copy[len] = '\0';
 
-  Note *note;
+  Note updated;
   if (index >= 0) {
-    note = &s_notes[index];
-    free(note->text);
+    updated = prv_take_out(index);  // put back below, in its (new) place
+    free(updated.text);
   } else {
-    Note fresh = { .id = id, .slot = prv_free_slot() };
-    prv_insert_sorted(fresh);
-    note = &s_notes[prv_find_note(id)];
+    updated = (Note) { .id = id, .slot = prv_free_slot() };
   }
-  note->text = copy;
-  note->changed = changed;
+  updated.text = copy;
+  updated.changed = changed;
+  updated.rank = rank;
+  prv_insert_sorted(updated);
+  Note *note = &s_notes[prv_find_note(id)];
   if (!prv_write_note(note)) {
     return "Couldn't save fully.\nStorage may be full.";
   }
@@ -446,7 +489,7 @@ static const char *prv_add_note(const char *text) {
   while (prv_find_note(id) >= 0 || prv_deleted_time(id) != 0) {
     id++;
   }
-  const char *error = prv_store_note(id, (uint32_t)time(NULL), text);
+  const char *error = prv_store_note(id, (uint32_t)time(NULL), prv_top_rank(), text);
   if (!error) {
     prv_request_sync();
   }
@@ -469,7 +512,7 @@ static const char *prv_append_note(uint32_t id, const char *text) {
     return "Out of memory.";
   }
   snprintf(joined, new_len + 1, "%s%s%s", old_text, APPEND_SEPARATOR, text);
-  const char *error = prv_store_note(id, (uint32_t)time(NULL), joined);
+  const char *error = prv_store_note(id, (uint32_t)time(NULL), s_notes[index].rank, joined);
   free(joined);
   if (!error) {
     prv_request_sync();
@@ -487,39 +530,21 @@ static void prv_delete_note(uint32_t id) {
   prv_request_sync();
 }
 
-// Moves a note to the top of the list. The list is sorted by when notes were
-// made, so the note becomes one made now: it gets a new id (and date), and
-// the old id is recorded as deleted. The phone sees the same thing: one note
-// gone, one new. Returns the note's new id, or 0 if it couldn't be saved.
-static uint32_t prv_push_to_top(uint32_t id) {
+// Moves a note to the top of the list. Its date stays as it is.
+static bool prv_push_to_top(uint32_t id) {
   const int index = prv_find_note(id);
   if (index < 0) {
-    return 0;
+    return false;
   }
-  const uint32_t now = (uint32_t)time(NULL);
-  uint32_t new_id = now;
-  if (s_count > 0 && s_notes[0].id >= new_id) {
-    new_id = s_notes[0].id + 1;  // the top note was made "later" (clock change)
-  }
-  while (prv_find_note(new_id) >= 0 || prv_deleted_time(new_id) != 0) {
-    new_id++;
-  }
-
-  // Same slot and text, new id: no extra storage needed.
-  Note note = s_notes[index];
-  for (int i = index; i < s_count - 1; i++) {
-    s_notes[i] = s_notes[i + 1];
-  }
-  s_count--;
-  note.id = new_id;
-  note.changed = now;
+  Note note = prv_take_out(index);
+  note.rank = prv_top_rank();
+  note.changed = (uint32_t)time(NULL);
   prv_insert_sorted(note);
-  if (!prv_write_note(&s_notes[prv_find_note(new_id)])) {
-    return 0;
+  if (!prv_write_note(&s_notes[0])) {
+    return false;
   }
-  prv_remember_deleted(id, now);
   prv_request_sync();
-  return new_id;
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -613,6 +638,7 @@ static void prv_send_next(void) {
     dict_write_int32(out, MESSAGE_KEY_CMD, CMD_NOTE);
     dict_write_uint32(out, MESSAGE_KEY_NOTE_ID, note->id);
     dict_write_uint32(out, MESSAGE_KEY_NOTE_TIME, note->changed);
+    dict_write_uint32(out, MESSAGE_KEY_NOTE_RANK, note->rank);
     dict_write_cstring(out, MESSAGE_KEY_NOTE_TEXT, note->text);
   } else if (pos <= s_send_count + s_send_deleted) {
     const Deleted *gone = &s_deleted[pos - 1 - s_send_count];
@@ -666,7 +692,8 @@ static void prv_outbox_failed(DictionaryIterator *it, AppMessageResult reason,
 
 // A note from the phone. The later change wins, so it is ignored if the watch
 // changed or deleted the note more recently.
-static void prv_receive_put(uint32_t id, uint32_t changed, const char *text) {
+static void prv_receive_put(uint32_t id, uint32_t changed, uint32_t rank,
+                            const char *text) {
   const int index = prv_find_note(id);
   if (index >= 0 && s_notes[index].changed > changed) {
     return;
@@ -674,11 +701,11 @@ static void prv_receive_put(uint32_t id, uint32_t changed, const char *text) {
   if (index < 0 && prv_deleted_time(id) > changed) {
     return;
   }
-  if (index >= 0 && s_notes[index].changed == changed &&
+  if (index >= 0 && s_notes[index].changed == changed && s_notes[index].rank == rank &&
       strcmp(s_notes[index].text, text) == 0) {
     return;  // already the same
   }
-  const char *error = prv_store_note(id, changed, text);
+  const char *error = prv_store_note(id, changed, rank, text);
   if (error) {
     APP_LOG(APP_LOG_LEVEL_WARNING, "Note from phone not stored: %s", error);
     prv_show_message("Some notes from\nyour phone don't\nfit on the watch.");
@@ -725,6 +752,7 @@ static void prv_inbox_received(DictionaryIterator *it, void *context) {
   const Tuple *id = dict_find(it, MESSAGE_KEY_NOTE_ID);
   const Tuple *when = dict_find(it, MESSAGE_KEY_NOTE_TIME);
   const Tuple *text = dict_find(it, MESSAGE_KEY_NOTE_TEXT);
+  const Tuple *rank = dict_find(it, MESSAGE_KEY_NOTE_RANK);
 
   switch (cmd->value->int32) {
     case CMD_HELLO:
@@ -738,6 +766,7 @@ static void prv_inbox_received(DictionaryIterator *it, void *context) {
           s_sync_again = true;
         }
         prv_receive_put(id->value->uint32, when->value->uint32,
+                        rank ? rank->value->uint32 : id->value->uint32,
                         text->value->cstring);
       }
       break;
@@ -1025,13 +1054,11 @@ static void prv_actions_closed(ActionMenu *menu, const ActionMenuItem *item,
   if (action == ACTION_APPEND) {
     prv_start_dictation(false);
   } else if (action == ACTION_TOP) {
-    const uint32_t new_id = prv_push_to_top(s_note_id);
-    if (!new_id) {
+    if (!prv_push_to_top(s_note_id)) {
       prv_show_message("Couldn't save.\nStorage may be full.");
       return;
     }
     // Back to the list, with the note selected at the top.
-    s_note_id = new_id;
     prv_notes_changed();
     menu_layer_set_selected_index(s_menu, (MenuIndex) { .section = 0, .row = 1 },
                                   MenuRowAlignCenter, false);

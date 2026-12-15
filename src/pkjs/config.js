@@ -17,7 +17,7 @@ module.exports = [
     // line from ending with one word on its own; the text looks the same.
     defaultValue:
       '<span style="display: block; text-wrap: pretty">' +
-      'All your notes, newest first, each under the date it was made. ' +
+      'All your notes, in the order the watch lists them, each under its date. ' +
       'A line with three dashes (---) separates one note from the&nbsp;next.' +
       '</span>'
   },
@@ -25,8 +25,9 @@ module.exports = [
     type: 'text',
     defaultValue:
       '<span style="display: block; text-wrap: pretty">' +
-      'Edit or delete any note, or write a new one. New notes go to the ' +
-      'top. To move a note, change its date. Your watch gets the changes the next time Notes++ is open on' +
+      'Edit, move or delete any note, or write a new one; the watch lists ' +
+      'them in the same order. Change a date line to change a note\'s date. ' +
+      'Your watch gets the changes the next time Notes++ is open on' +
       '&nbsp;it.' +
       '</span>'
   },

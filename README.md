@@ -12,8 +12,8 @@ phone and read it on the watch.
   watch. Each note in the list shows its first lines.
 - Open a note to read it in full. The half circle on the right edge shows
   that SELECT opens a menu: **Append (dictate)**, which adds to the note on
-  a new line, **Push to top**, and **Delete**. Notes are listed by when they
-  were made, so pushing a note to the top gives it today's date.
+  a new line, **Push to top**, and **Delete**. Pushing a note to the top
+  moves it without changing its date.
 - The time and date are always shown at the top of the screen.
 - **Quick Launch:** assign Notes++ to a long press of UP or DOWN in the
   watch's Settings → Quick Launch. It then opens straight into dictation,
@@ -40,15 +40,14 @@ The touch sensor is only switched on while the keypad is showing.
 ## Your notes on the phone
 
 Open the app's settings in the Pebble phone app. All notes are in one text
-box, newest first, with a line of three dashes (`---`) between notes. Each
+box, in the watch's order, with a line of three dashes (`---`) between notes. Each
 note starts with the date it was made, such as `2026-12-15 13:15`.
 
-- Edit or delete any note, or write a new one, then press **Save**. New
-  notes go to the top.
-- Notes are listed by date, on the watch and in the box. To move a note,
-  change its date. Give a new note a date line of its own to file it at that
-  date. Moving notes around in the box without changing dates changes
-  nothing.
+- Edit or delete any note, or write a new one, then press **Save**.
+- The box is in the same order as the list on the watch. Move a note in the
+  box to move it on the watch; a new note goes where you write it.
+- Change a note's date by changing its date line. A new note without one is
+  dated when you save it.
 - **Download as .txt** saves the box's text as a file.
 - **List on the watch:** how many lines of each note the list shows (1, 2
   or 3), and whether it shows the date.
