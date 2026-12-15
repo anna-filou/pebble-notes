@@ -46,3 +46,64 @@ Not wanted for now: one buzz at the time.
 
 "Tonight", "this evening" or "in the morning" without a time are notes for
 now. They could be given fixed times on the settings page.
+
+## Android companion app (version 3)
+
+An Android app that shows every note and syncs with the watch: read, edit,
+write (typed or by Android's voice input), append, push to top, reorder,
+delete, share. Perhaps a home-screen widget or a quick-settings tile.
+
+How Pebble companion apps work:
+
+- The library is PebbleKit Android 2 (Kotlin,
+  github.com/pebble-dev/PebbleKitAndroid2). The SDK docs' PebbleKit Android
+  guide points to it; the old PebbleKit is "legacy". Its `sample/` folder
+  has a matching C watchapp and Android app.
+- The watchapp names its Android app in a `companionApp` block in the
+  `pebble` part of package.json (`android.url`, `android.apps[].package`,
+  and `required`). SDK 4.44 copies the block into the built app (checked).
+- When the watchapp opens, the Pebble app binds to the Android app's
+  listener service (`BasePebbleListenerService`) and keeps it awake while
+  the watchapp runs: `onAppOpened`, `onMessageReceived`, `onAppClosed`. The
+  Android app sends with `sendDataToPebble(uuid, …)`, can start or close the
+  watchapp, insert and delete timeline pins, and list connected watches.
+  Datalogging (`onDataLogReceived`) brings data the watch stored while the
+  phone was away.
+- The user grants the Android app access once, in the Pebble app.
+- The SDK guide says PebbleKit JS and an Android companion can't be used
+  together. The current Pebble app (from 1.0.7.7; also microPebble) does
+  better: by default it delivers each AppMessage to both
+  (`appMessageToMultipleCompanions = true` in libpebble3 `LibPebbleConfig.kt`,
+  used in `CompanionAppLifecycleManager.kt`), and `"required": false`
+  marks a companion that "only enhances the watchapp (e.g. alongside
+  PKJS)". So Notes++ can keep its JavaScript and add the Android app.
+
+How Notes++ could use it. The phone's notes live in PebbleKit JS's
+localStorage, which the Android app can't read; the watch is the only
+thing both can talk to.
+
+- Recommended: on Android, the companion holds the phone's copy of the
+  notes. When the watchapp opens, it says hello and runs today's sync (rank,
+  later change wins, the watch holds what fits; the rules in notes.js ported
+  to Kotlin, with the same test cases). The watch tells the JavaScript that
+  a companion is there, and the JavaScript stops syncing; the settings page
+  says "Edit your notes in the Notes++ app" and keeps the settings. iPhone
+  users, and Android users without the app, keep today's settings page.
+  The first time, the JavaScript hands its notes over through the watch, so
+  nothing is lost.
+- Not recommended: both phone sides keeping a copy and both syncing with the
+  watch (twice the traffic, two copies that can disagree), or dropping the
+  JavaScript (no iPhone, no settings page).
+
+Limits:
+
+- The Android app can only talk to the watch while Notes++ is open on it.
+  Edits made on the phone otherwise sync the next time it opens, as now. A
+  "Send to watch now" button could start the watchapp.
+- Android only. An iPhone companion would be a separate project
+  (PebbleKit iOS).
+- Its own repo, package name and distribution (Google Play, or an APK on
+  GitHub).
+- Testing needs the owner's phone and watch: the Pebble emulator only runs
+  the JavaScript side. Building it needs the Android SDK, which the cloud
+  sessions don't have yet.
