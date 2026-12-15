@@ -35,9 +35,9 @@ Features:
 - Type on the watch keypad instead: press Back from dictation (Pebble Time 2, Pebble Round 2 — requires touch screen)
 - Write and edit notes on your phone, in the settings in the Pebble app. Notes are plain text
 - Notes sync both ways when Notes++ is open on the watch and your phone is connected
-- The watch can hold up to 100 notes, but the rest are still accessible on the phone
+- The watch holds up to 100 notes (up to 30 on Pebble Time, Time Round, and Pebble 2). The rest are still accessible on the phone
 - Choose 1 to 3 preview lines in the list, with or without dates
-- The time is always shown large at the top
+- The notes list shows the time at the top
 - Supports every Pebble with a microphone: Pebble Time, Pebble Time Round, Pebble 2, Pebble 2 Duo, Pebble Time 2 and Pebble Round 2
 
 Note: Setting a reminder by voice requires a connected phone and works in English.
