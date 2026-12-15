@@ -2,8 +2,8 @@
 
 [![Get it on the Pebble App Store](https://img.shields.io/badge/Get_it_on-Pebble_App_Store-FFAA00)](https://apps.repebble.com/5a5a858e2e3c43a1add323e8)
 
-Dictate notes on your Pebble, kept in step with your phone. Read, edit or
-copy them on your phone, or write a note on the phone and read it on the
+Dictate notes on your Pebble, kept in step with your phone. Read and edit
+them on your phone, or write a note on the phone and read it on the
 watch. Say a time ("Take pills at 8pm") and Notes++ offers to set a timeline
 reminder instead.
 
@@ -29,10 +29,13 @@ reminder instead.
   that SELECT opens a menu: **Append (dictate)**, which adds to the note on
   a new line, **Push to top**, and **Delete**. Pushing a note to the top
   moves it without changing its date.
-- The time and date are always shown at the top of the screen.
+- The time and date are always shown at the top of the screen (only the
+  time on round watches, to leave more room for the notes).
 - **Quick Launch:** assign Notes++ to a long press of UP or DOWN in the
-  watch's Settings → Quick Launch. It then opens straight into dictation
-  and then shows the list with the new note.
+  watch's Settings → Quick Launch. It then opens straight into dictation.
+  What follows is set on the phone, separately for a note and a reminder:
+  the list with the new note (the default), the new note itself (to append
+  to it; notes only), or back to the watchface.
 - Taps and swipes work on watches with a touch screen.
 
 ## Reminders
@@ -118,6 +121,9 @@ note starts with the date it was made, such as `2026-12-15 13:15`.
 - **Reminders:** when the watch looks for a time (Quick Launch and the app,
   Quick Launch only, or never), and the time for a day without one (10:00
   unless you change it).
+- **Quick Launch:** what the watch does after a note (show the list, open
+  the note, or close the app) and after a reminder (show the list, or close
+  the app).
 
 <img src="screenshots/phone_settings.png" alt="The settings page" width="300">
 

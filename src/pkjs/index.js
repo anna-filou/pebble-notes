@@ -89,6 +89,9 @@ var STORAGE_KEY = 'notes-plus-plus-state';
 //                  the app), and the time for a day without one ("10:00")
 //                  { dayStart }: the hour daytime starts (9), so "tomorrow
 //                  at 2" is 14:00
+//                  { afterNote, afterReminder }: what Quick Launch does once
+//                  it has made a note (0 show the list, 1 open the note,
+//                  2 close the app) or a reminder (0 or 2)
 
 function loadState() {
   try {
@@ -121,7 +124,7 @@ function loadState() {
 
 function defaultSettings() {
   return { previewLines: 2, showDate: false, reminders: 2, remindDefault: '10:00',
-           dayStart: 9 };
+           dayStart: 9, afterNote: 0, afterReminder: 0 };
 }
 
 function saveState(state) {
@@ -211,7 +214,9 @@ function sayHello() {
     SHOW_DATE: settings.showDate ? 1 : 0,
     REMINDERS: settings.reminders,
     REMIND_DEFAULT: minutesOf(settings.remindDefault),
-    DAY_START: settings.dayStart
+    DAY_START: settings.dayStart,
+    AFTER_NOTE: settings.afterNote,
+    AFTER_REMINDER: settings.afterReminder
   }, function() {}, function() {
     console.log('The watch app is not open; it will sync when it opens');
   });
@@ -361,6 +366,8 @@ Pebble.addEventListener('showConfiguration', function() {
   clay.setSettings('REMINDERS', String(state.settings.reminders));
   clay.setSettings('REMIND_DEFAULT', state.settings.remindDefault);
   clay.setSettings('DAY_START', String(state.settings.dayStart));
+  clay.setSettings('AFTER_NOTE', String(state.settings.afterNote));
+  clay.setSettings('AFTER_REMINDER', String(state.settings.afterReminder));
   clayConfig[1].defaultValue = clayConfig.introText(watchMaxNotes());
   Pebble.openURL(clay.generateUrl());
 });
@@ -399,6 +406,14 @@ Pebble.addEventListener('webviewclosed', function(e) {
   if (settings.DAY_START) {
     var dayStart = parseInt(settings.DAY_START.value, 10);
     state.settings.dayStart = dayStart >= 0 && dayStart <= 12 ? dayStart : 9;
+  }
+  if (settings.AFTER_NOTE) {
+    var afterNote = parseInt(settings.AFTER_NOTE.value, 10);
+    state.settings.afterNote = afterNote >= 0 && afterNote <= 2 ? afterNote : 0;
+  }
+  if (settings.AFTER_REMINDER) {
+    var afterReminder = parseInt(settings.AFTER_REMINDER.value, 10);
+    state.settings.afterReminder = afterReminder === 2 ? 2 : 0;
   }
   // Compare with the notes as they were shown when the page opened, so only
   // what was changed in the box counts. (The watch may have changed other

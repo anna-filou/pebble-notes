@@ -65,6 +65,8 @@
 #define KEY_REMIND_DEFAULT 8   // and the time for a day without one (minutes)
 #define KEY_DAY_START 9        // and the hour daytime starts, for "tomorrow at 2"
 #define KEY_SYNCED 10          // the phone has every note changed up to this time
+#define KEY_AFTER_NOTE 11      // settings from the phone: after Quick Launch makes a note
+#define KEY_AFTER_REMINDER 12  // and after it sets a reminder
 #define STORAGE_FORMAT 2
 #define KEY_NOTE_BASE 100
 
@@ -81,7 +83,7 @@
 // on white. The time uses the 24-point bold system font and the date the
 // 24-point regular one, as in 3 Tasks. In both, digits and capitals are 14 pixels tall and start 10
 // pixels below the top of their text box.
-#define STRIP_HEIGHT PBL_IF_ROUND_ELSE(42, 28)
+#define STRIP_HEIGHT PBL_IF_ROUND_ELSE(32, 28)
 #define STRIP_TEXT_BOX_HEIGHT 30
 #define STRIP_DIGIT_HEIGHT 14
 #define STRIP_DIGIT_TOP 10
@@ -136,7 +138,10 @@ enum { REMINDED_FAILED = 0, REMINDED_OK = 1, REMINDED_NOT_ALLOWED = 2 };
 
 // When dictation looks for a reminder (a setting on the phone)
 enum { REMINDERS_OFF = 0, REMINDERS_QUICK_LAUNCH = 1, REMINDERS_EVERYWHERE = 2 };
+// What Quick Launch does once the note is saved or the reminder set.
+enum { AFTER_SHOW_LIST = 0, AFTER_OPEN_NOTE = 1, AFTER_CLOSE = 2 };
 #define REMIND_WAIT_MS 8000    // how long to wait for the phone to make one
+#define EXIT_WAIT_MS 3000      // how long a closing app waits for the sync
 
 #define INBOX_SIZE 1200        // fits one full note and its details
 #define OUTBOX_SIZE 1200
@@ -183,6 +188,8 @@ static int s_preview_lines = 2;
 static int s_reminders = REMINDERS_EVERYWHERE;
 static int s_remind_default = 10 * 60;  // 10:00
 static int s_day_start = 9;             // "tomorrow at 2" is 14:00
+static int s_after_note = AFTER_SHOW_LIST;
+static int s_after_reminder = AFTER_SHOW_LIST;
 
 static Window *s_main_window;
 static Layer *s_main_strip;
@@ -200,6 +207,7 @@ static char s_header_text[40];
 static DictationSession *s_dictation;
 static bool s_dictating_new;      // true: a new note; false: append to s_note_id
 static bool s_quick_launch;       // this dictation was started by Quick Launch
+static bool s_from_quick_launch;  // the text being saved came from Quick Launch
 
 static ActionMenuLevel *s_action_root;
 static int s_chosen_action;
@@ -441,6 +449,12 @@ static void prv_load(void) {
   if (persist_exists(KEY_DAY_START)) {
     s_day_start = persist_read_int(KEY_DAY_START);
   }
+  if (persist_exists(KEY_AFTER_NOTE)) {
+    s_after_note = persist_read_int(KEY_AFTER_NOTE);
+  }
+  if (persist_exists(KEY_AFTER_REMINDER)) {
+    s_after_reminder = persist_read_int(KEY_AFTER_REMINDER);
+  }
   if (persist_exists(KEY_DELETED)) {
     const int size = persist_read_data(KEY_DELETED, s_deleted, sizeof(s_deleted));
     s_deleted_count = size > 0 ? size / (int)sizeof(Deleted) : 0;
@@ -667,6 +681,38 @@ static uint32_t s_send_started;   // when BEGIN went: see s_synced
 static AppTimer *s_retry_timer;
 static AppTimer *s_reply_timer;
 
+// ---------------------------------------------------------------------------
+// Closing after Quick Launch
+// ---------------------------------------------------------------------------
+//
+// When the settings say so, Quick Launch closes the app once the note is
+// saved or the reminder set. It waits for a sync that is under way (so a new
+// note reaches the phone now, not the next time the app opens), but no more
+// than EXIT_WAIT_MS: the note is kept on the watch either way.
+
+static bool s_exit_pending;
+static AppTimer *s_exit_timer;
+
+static void prv_exit(void *data) {
+  s_exit_timer = NULL;
+  window_stack_pop_all(true);
+}
+
+static void prv_exit_if_synced(void) {
+  if (s_exit_pending && s_sync_state == SYNC_IDLE && s_exit_timer) {
+    app_timer_reschedule(s_exit_timer, 0);
+  }
+}
+
+static void prv_exit_after_sync(void) {
+  if (s_exit_pending) {
+    return;
+  }
+  s_exit_pending = true;
+  s_exit_timer = app_timer_register(s_sync_state == SYNC_IDLE ? 0 : EXIT_WAIT_MS,
+                                    prv_exit, NULL);
+}
+
 static void prv_sync_finished(void) {
   s_sync_state = SYNC_IDLE;
   if (s_reply_timer) {
@@ -678,6 +724,7 @@ static void prv_sync_finished(void) {
     prv_request_sync();
   }
   prv_send_reminder();
+  prv_exit_if_synced();
 }
 
 static void prv_reply_timeout(void *data) {
@@ -858,6 +905,18 @@ static void prv_receive_settings(DictionaryIterator *it) {
     s_day_start = day_start->value->int32;
     persist_write_int(KEY_DAY_START, s_day_start);
   }
+  const Tuple *after_note = dict_find(it, MESSAGE_KEY_AFTER_NOTE);
+  if (after_note && after_note->value->int32 >= AFTER_SHOW_LIST &&
+      after_note->value->int32 <= AFTER_CLOSE) {
+    s_after_note = after_note->value->int32;
+    persist_write_int(KEY_AFTER_NOTE, s_after_note);
+  }
+  const Tuple *after_reminder = dict_find(it, MESSAGE_KEY_AFTER_REMINDER);
+  if (after_reminder && (after_reminder->value->int32 == AFTER_SHOW_LIST ||
+                         after_reminder->value->int32 == AFTER_CLOSE)) {
+    s_after_reminder = after_reminder->value->int32;
+    persist_write_int(KEY_AFTER_REMINDER, s_after_reminder);
+  }
   if (changed) {
     prv_notes_changed();
   }
@@ -932,7 +991,9 @@ static void prv_inbox_received(DictionaryIterator *it, void *context) {
 
 // Draws the time in bold and the date ("/ TUE 15") in the regular weight,
 // in black on white, above a 1-pixel black line. Both stand on the same
-// baseline. On round screens the pair is centred.
+// baseline. Round screens show only the time, centred: near the top of a
+// round screen there is no room for both, and lower down the strip would
+// take too much of the screen.
 static void prv_strip_update_proc(Layer *layer, GContext *ctx) {
   const GRect bounds = layer_get_bounds(layer);
   graphics_context_set_fill_color(ctx, GColorWhite);
@@ -964,12 +1025,12 @@ static void prv_strip_update_proc(Layer *layer, GContext *ctx) {
       GTextAlignmentLeft).w;
 
 #if defined(PBL_ROUND)
-  const int x = (bounds.size.w - (time_width + TIME_DATE_GAP + date_width)) / 2;
+  const int x = (bounds.size.w - time_width) / 2;
 #else
   const int x = TEXT_LEFT;
 #endif
   // Digits vertically centred in the strip (on round screens, in its lower
-  // part, where the screen is wide enough).
+  // part, where the screen is wide enough for them).
   const int digits_top = PBL_IF_ROUND_ELSE(bounds.size.h - 8 - STRIP_DIGIT_HEIGHT,
                                            (bounds.size.h - STRIP_DIGIT_HEIGHT) / 2);
   const int y = digits_top - STRIP_DIGIT_TOP;
@@ -979,8 +1040,8 @@ static void prv_strip_update_proc(Layer *layer, GContext *ctx) {
                      GRect(x, y, time_width + 4, STRIP_TEXT_BOX_HEIGHT),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   // The date only where it fits (beside an action bar on the smaller
-  // screens, it doesn't).
-  if (x + time_width + TIME_DATE_GAP + date_width <= bounds.size.w) {
+  // screens, it doesn't), and not on round screens.
+  if (!PBL_IF_ROUND_ELSE(true, false) && x + time_width + TIME_DATE_GAP + date_width <= bounds.size.w) {
     graphics_draw_text(ctx, date_text, date_font,
                        GRect(x + time_width + TIME_DATE_GAP, y, date_width + 4,
                              STRIP_TEXT_BOX_HEIGHT),
@@ -1037,6 +1098,7 @@ typedef enum { MESSAGE_ERROR, MESSAGE_SUCCESS, MESSAGE_AS_NOTE } MessageKind;
 #define FLY_IN_MS 300  // the watch's own dialogs: kino_reel_transform_set_transform_duration
 #define PICTURE_SIZE 80
 static MessageKind s_message_kind;
+static bool s_close_after_message;  // Quick Launch closes the app after this one
 static GDrawCommandSequence *s_message_sequence;  // the star (success)
 static GBitmap *s_message_icon;                   // the note or the warning sign
 static Layer *s_message_picture;
@@ -1067,6 +1129,12 @@ static void prv_message_picture_update(Layer *layer, GContext *ctx) {
 
 static void prv_message_timeout(void *data) {
   s_message_timer = NULL;
+  if (s_close_after_message) {
+    // Quick Launch is done: close from this screen, not from the list.
+    s_close_after_message = false;
+    prv_exit_after_sync();
+    return;
+  }
   if (s_message_window) {
     window_stack_remove(s_message_window, true);
   }
@@ -1161,6 +1229,11 @@ static void prv_message_load(Window *window) {
 }
 
 static void prv_message_unload(Window *window) {
+  if (s_close_after_message) {
+    // BACK before the message timed out.
+    s_close_after_message = false;
+    prv_exit_after_sync();
+  }
   if (s_message_timer) {
     app_timer_cancel(s_message_timer);
     s_message_timer = NULL;
@@ -1235,6 +1308,28 @@ static bool prv_save_text(const char *text) {
                                   MenuRowAlignCenter, false);
   }
   return true;
+}
+
+static void prv_open_note(uint32_t id);
+
+// A new note from Quick Launch is saved: stay on the list (as without
+// Quick Launch), open the note (to append to it), or close the app. With
+// message_follows, a message is about to show ("Saved as note"): the note
+// opens under it, or the app closes once it has been read.
+static void prv_after_note(bool message_follows) {
+  if (!s_from_quick_launch) {
+    return;
+  }
+  s_from_quick_launch = false;
+  if (s_after_note == AFTER_OPEN_NOTE && !s_note_window && s_count > 0) {
+    prv_open_note(s_notes[0].id);  // the new note is at the top
+  } else if (s_after_note == AFTER_CLOSE) {
+    if (message_follows) {
+      s_close_after_message = true;
+    } else {
+      prv_exit_after_sync();
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1371,8 +1466,11 @@ static void prv_reminder_as_note(const char *message) {
   prv_reminder_done();
   s_dictating_new = true;
   // If it can't be saved either, the error shows instead.
-  if (prv_save_text(s_remind_text) && message) {
-    prv_open_message(message, MESSAGE_AS_NOTE);
+  if (prv_save_text(s_remind_text)) {
+    prv_after_note(message != NULL);
+    if (message) {
+      prv_open_message(message, MESSAGE_AS_NOTE);
+    }
   }
   prv_progress_close();
 }
@@ -1383,6 +1481,8 @@ static void prv_reminder_answered(uint32_t id, int result) {
   }
   if (result == REMINDED_OK) {
     prv_reminder_done();
+    s_close_after_message = s_from_quick_launch && s_after_reminder == AFTER_CLOSE;
+    s_from_quick_launch = false;
     prv_show_success("Reminder set");
     prv_progress_close();
   } else if (result == REMINDED_NOT_ALLOWED) {
@@ -1404,7 +1504,9 @@ static void prv_reminder_timeout(void *data) {
 static void prv_reminder_chosen(ReminderChoice choice) {
   if (choice == REMINDER_AS_NOTE) {
     s_dictating_new = true;
-    prv_save_text(s_remind_text);
+    if (prv_save_text(s_remind_text)) {
+      prv_after_note(false);
+    }
     return;
   }
   if (!connection_service_peek_pebble_app_connection()) {
@@ -1423,6 +1525,7 @@ static void prv_reminder_chosen(ReminderChoice choice) {
 static void prv_new_text(const char *text) {
   const bool from_quick_launch = s_quick_launch;
   s_quick_launch = false;
+  s_from_quick_launch = from_quick_launch && s_dictating_new;
   const bool look = s_dictating_new && s_remind_state == REMIND_IDLE &&
                     (s_reminders == REMINDERS_EVERYWHERE ||
                      (s_reminders == REMINDERS_QUICK_LAUNCH && from_quick_launch));
@@ -1439,7 +1542,9 @@ static void prv_new_text(const char *text) {
       return;
     }
   }
-  prv_save_text(text);
+  if (prv_save_text(text)) {
+    prv_after_note(false);
+  }
 }
 
 static void prv_keyboard_done(const char *text) {
@@ -1802,7 +1907,8 @@ static void prv_init(void) {
   // Update the clock once a minute (not every second, to save battery).
   tick_timer_service_subscribe(MINUTE_UNIT, prv_tick_handler);
 
-  // Quick Launch opens straight into dictation; the app stays open after.
+  // Quick Launch opens straight into dictation; what follows is set on the
+  // phone (prv_after_note, and s_after_reminder in prv_reminder_answered).
   if (launch_reason() == APP_LAUNCH_QUICK_LAUNCH) {
     prv_start_dictation(true);
     s_quick_launch = true;

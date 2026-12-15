@@ -8,7 +8,7 @@ The text to paste (name, descriptions, category) is in STORE-LISTING.md.
 
 ## App
 
-- [x] `package.json`: `displayName` (name on the watch), `author`, a new `version` (a version can never be reused), `targetPlatforms` (basalt, chalk, diorite, emery, flint, gabbro)
+- [x] `package.json`: `displayName` (name on the watch when sideloaded; the store App name must match it), `author`, a new `version` (a version can never be reused), `targetPlatforms` (basalt, chalk, diorite, emery, flint, gabbro)
 - [x] Launcher icon: 25×25 PNG, `resources/images/menu_icon.png`, `"menuIcon": true` in `package.json`. Must look right in the watch's app list, selected and not
 - [x] Only the capabilities the app uses (location, internet domains, etc.): `configurable` (the settings page) and the `Timeline` permission (reminders); nothing else
 - [ ] Release build: `pebble build`, tested on the watch

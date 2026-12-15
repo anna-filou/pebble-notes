@@ -108,12 +108,14 @@ STORE-CHECKLIST.md       - What the Pebble store needs; work through it before a
 ## Configuration
 
 This is a watchapp (`"watchface": false` in package.json). The name on the
-watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
+watch is `displayName` ("Notes++") when the app is sideloaded; installed
+from the store, it is the store listing's App name (see "App names" below).
+The author is `author` ("PET Projects").
 
 ## Architecture
 
 1. **Main window**: a clock strip (time in bold, "/ TUE 15" in regular, black
-   on white) above a `MenuLayer`. Row 0 is "+ New" (left-aligned like the
+   on white; on round, the time alone in a shorter strip) above a `MenuLayer`. Row 0 is "+ New" (left-aligned like the
    notes, centred on round) that starts dictation; the other rows show the start of each note (1 to 3 lines, and
    optionally the date, as set on the phone).
 2. **Note window**: the clock strip above a `ScrollLayer` with the date and
@@ -125,8 +127,12 @@ watch is `displayName` ("Notes++"); the author is `author` ("PET Projects").
    the emulator, white on the owner's watch; the SDK only colours its left
    column and crumbs.
 3. **Quick Launch**: when `launch_reason()` is `APP_LAUNCH_QUICK_LAUNCH`, the
-   app starts dictating a new note (or a reminder, see 8), then stays open
-   on the list.
+   app starts dictating a new note (or a reminder, see 8). Then, as set on
+   the phone (`AFTER_NOTE`: 0 list, 1 open the note, 2 close;
+   `AFTER_REMINDER`: 0 list, 2 close), it stays on the list, opens the new
+   note, or closes (`prv_after_note`, `prv_exit_after_sync`: after "Reminder
+   set" or "Saved as note" has shown, and after a running sync, up to
+   `EXIT_WAIT_MS`).
 4. **Storage**: each note in a slot of four `persist` keys (id = date, last
    change, rank = place in the list, then text; `KEY_FORMAT` 2 since 1.4,
    older notes are converted on load with rank = id), plus a list of recent
@@ -207,6 +213,20 @@ here and copy the section to the other repos.
 - Give every build you send to the owner a new `version` in package.json
   (and package-lock.json). The Pebble app keeps an installed app whose
   version hasn't changed, so the owner goes on testing the old build.
+
+### App names
+
+- An app installed from the Pebble store shows the store listing's "App
+  name" in the watch's launcher, not `displayName` from package.json. The
+  Pebble app builds the watch's entry for the app from the store's locker
+  (`appName = title` in libpebble3 `database/entity/LockerEntry.kt`, in
+  github.com/coredevices/mobileapp). `displayName` is used only for a
+  sideloaded .pbw (the emulator, `pebble install --phone`, a .pbw opened on
+  the phone), so the emulator never shows the store name.
+- So the two names are not independent: make the store App name the name
+  you want on the watch (short, as `displayName`), and put search words in
+  the short description and description. Notes++ was first listed as
+  "Notes++: Dictated Notes & Reminders", and the launcher showed all of it.
 
 ### Permissions (Pebble app on the phone)
 

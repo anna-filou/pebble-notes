@@ -8,10 +8,12 @@ STORE-CHECKLIST.md for what the store needs.
 
 Notes++: Dictated Notes & Reminders
 
-The name on the watch stays "Notes++" (`displayName` in package.json): it
-fits every launcher, and opening the app from the launcher opens the notes.
-The store name is typed in separately. Store search counts words in the name
-more than words in the description, so "Reminders" goes in the name.
+This is also the name in the watch's launcher: an app installed from the
+store takes its name from the store listing, not from `displayName` in
+package.json (which only names a sideloaded .pbw). See "App names" in
+AGENTS.md. To keep "Notes++" on the watch, the store App name has to be
+"Notes++", with "dictated notes and reminders" in the descriptions for
+search.
 
 ## Short description
 
@@ -26,7 +28,7 @@ Say “Buy oat milk” to save a note, or “Call Mom at 6 pm” and Notes++ ask
 
 Add to an existing note by dictating another line, or move a note to the top of the list to keep it top of mind. On Pebble Time 2 and Pebble Round 2, press Back from dictation to type on the watch keypad instead.
 
-To write, edit, or copy notes on your phone, open Notes++ settings in the Pebble app. Notes sync both ways when Notes++ is open on the watch and your phone is connected.
+To write or edit notes on your phone, open Notes++ settings in the Pebble app. Notes are plain text. They sync both ways when Notes++ is open on the watch and your phone is connected.
 
 Setting a reminder by voice requires a connected phone and works in English.
 
