@@ -105,12 +105,6 @@ Limits:
   message (`FailedDifferentAppOpen`) unless Notes++ is the app open on the
   watch (libpebble3 `pebblekit/two/PebbleSenderReceiver.kt`). So edits made
   in the companion wait for the next time Notes++ opens on the watch.
-- To sync them sooner, the companion can start Notes++ on the watch
-  (`startAppOnTheWatch`) when it opens or saves an edit. The watchapp sees
-  it was started by the phone (`launch_reason()`), shows a short
-  "Syncing…" instead of the list, syncs and closes itself. The watch screen
-  switches for a moment (longer with many notes), so only do it while the
-  phone app is in use, never on a timer. Not yet seen on a real watch.
 - Android only. An iPhone companion would be a separate project
   (PebbleKit iOS).
 - Its own repo, package name and distribution (Google Play, or an APK on
