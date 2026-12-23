@@ -133,10 +133,11 @@ https://claude.ai/artifact/NKPsYw8QxgzDq2yeJBGBde):
   Pebble app's settings page. The Android app could send them in the sync
   hello, but one place to set them is enough.
 - No reminders in the Android app for now.
-- List: search; drag to reorder (long press). Orange mic button: Android's
-  speech recognition, text only (no audio kept); the words show as you
-  speak and the note is saved as soon as you stop; Cancel discards. Keyboard
-  button: a new-note screen with Save.
+- List: search; drag to reorder (long press). A black floating bar at the
+  bottom centre, as on the note screen, with the keyboard button and the
+  orange mic. Mic: Android's speech recognition, text only (no audio kept);
+  the words show as you speak and the note is saved as soon as you stop;
+  Cancel discards. Keyboard: a new-note screen with Save.
 - Note screen: the date (tap to change), Share and Delete in the top bar; a
   black floating bar at the bottom centre with To top, the mic (Append) and
   Copy. Delete asks "Delete note?" (Cancel / Delete), no undo.
