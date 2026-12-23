@@ -112,3 +112,40 @@ Limits:
 - Testing needs the owner's phone and watch: the Pebble emulator only runs
   the JavaScript side. Building it needs the Android SDK, which the cloud
   sessions don't have yet.
+
+Decisions so far (December 2026; mockup:
+https://claude.ai/artifact/NKPsYw8QxgzDq2yeJBGBde):
+
+- It works on its own, without a Pebble or the Pebble app. With a watch, the
+  notes also sync both ways.
+- Storage: one Markdown file on the phone, which the user picks with
+  Android's file picker (it can sit in an Obsidian vault). Same format as
+  the settings page box: each note under its date line, notes separated by
+  lines of `---`. The order in the file is the order on the watch. The file
+  must not start with `---` (Obsidian reads that as properties), and a note
+  with a line of just `---` in it would split in two. A file has no change
+  time per note, so the app keeps its own record and compares, as notes.js
+  does with the settings box (port its rules and tests to Kotlin). It reads
+  the file when it opens and when Notes++ opens on the watch. Settings shows
+  the file's name and folder, with Change. Syncing the file between devices
+  is left to whatever syncs the vault.
+- The watch list's look (preview lines, date) and Quick Launch stay on the
+  Pebble app's settings page. The Android app could send them in the sync
+  hello, but one place to set them is enough.
+- No reminders in the Android app for now.
+- List: search; drag to reorder (long press). Orange mic button: Android's
+  speech recognition, text only (no audio kept); the words show as you
+  speak and the note is saved as soon as you stop; Cancel discards. Keyboard
+  button: a new-note screen with Save.
+- Note screen: the date (tap to change), Share and Delete in the top bar; a
+  black floating bar at the bottom centre with To top, the mic (Append) and
+  Copy. Delete asks "Delete note?" (Cancel / Delete), no undo.
+- Sync status: one watch icon in the top bar with a badge: black tick
+  (synced), orange dots (phone changes waiting), grey clock (not synced for a
+  day or more), red "!" (couldn't sync); no icon without a Pebble. Tapping
+  it shows one line, plus "Open Notes++ on your watch to sync." when there
+  is something to do.
+- No explanatory text in the UI: controls should speak for themselves.
+- Widgets: resizable (taller shows more notes), one with dates and one with
+  notes only. Also shown: a Quick Settings tile (dictate a note) and
+  Notes++ as a share target.
