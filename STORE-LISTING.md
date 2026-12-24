@@ -24,23 +24,15 @@ Dictate notes and set timeline reminders on your Pebble.
 Plain text: the store shows no formatting.
 
 ```
-Say “Buy oat milk” to save a note, or “Call Mom at 6 pm” and Notes++ asks if you want to set a reminder on your Pebble timeline.
+A single app to take notes and add reminders to your timeline.
 
-Features:
-- Quick Launch: start dictating with a long press
-- Choose what Quick Launch does next: show the list, open the new note, or go back to the watchface
-- Say a time and Notes++ offers to set a timeline reminder
-- Add to a note (append) by dictating
-- Move a note to the top of the list to keep it top of mind
-- Type on the watch keypad instead: press Back from dictation (Pebble Time 2, Pebble Round 2 — requires touch screen)
-- Write and edit notes on your phone, in the settings in the Pebble app. Notes are plain text
-- Notes sync both ways when Notes++ is open on the watch and your phone is connected
-- The watch holds up to 100 notes (up to 30 on Pebble Time, Time Round, and Pebble 2). The rest are still accessible on the phone
-- Choose 1 to 3 preview lines in the list, with or without dates
-- The notes list shows the time at the top
-- Supports every Pebble with a microphone: Pebble Time, Pebble Time Round, Pebble 2, Pebble 2 Duo, Pebble Time 2 and Pebble Round 2
+When you open it from Quick Launch, it starts dictation right away. Include a time in your message, like “buy milk at 3 p.m.”, and it will add it as a reminder to your timeline. Anything else will be added as a note in the app.
 
-Note: Setting a reminder by voice requires a connected phone and works in English.
+You can append to notes, push them to the top to keep them top of mind, or delete them from the watch app.
+
+In the phone app settings, all of your notes are in a single text area separated by “---”. Editing the plain text in the settings is going to edit the notes in the watch app.
+
+Can’t speak out loud? You can use the old-school 12-key keyboard instead! Just press Back on the dictation screen.
 
 Credits: Based on Notes+ by Derek Pomery, which was inspired by Simple Notes by Christian Ciabattari.
 ```
