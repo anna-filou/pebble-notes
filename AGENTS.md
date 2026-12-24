@@ -115,7 +115,7 @@ The author is `author` ("PET Projects").
 ## Architecture
 
 1. **Main window**: a clock strip (time in bold, "/ TUE 15" in regular, black
-   on white; on round, the time alone, in 18-point bold, in a shorter strip) above a `MenuLayer`. Row 0 is "+ New" (left-aligned like the
+   on white; large type (24-point) on Pebble Time 2 only, 18-point and a lower strip elsewhere; on round, the time alone) above a `MenuLayer`. Row 0 is "+ New" (left-aligned like the
    notes, centred on round) that starts dictation; the other rows show the start of each note (1 to 3 lines, and
    optionally the date, as set on the phone).
 2. **Note window**: the clock strip above a `ScrollLayer` with the date and
@@ -296,6 +296,15 @@ other repos.
   (Apache 2.0). The 25x25 ones are drawn on a pixel grid: rendered 1:1 in a
   browser and made black on transparent, they become clean PNGs. Credit them
   in the README.
+
+### Clock bar
+
+- The strip at the top with the time in bold and the date in regular: large
+  type (Gothic 24, 28 pixels high) on emery only. Smaller type on every other
+  platform (Gothic 18; 22 pixels high on basalt, diorite and flint, 26 on
+  round screens), or it is as large as the text under it. The code is
+  `clock_strip.c` in 7 Min Workout's `shared/c`, and `STRIP_*` in Notes++'s
+  `main.c`. 3 Tasks has the large one and runs on emery only.
 
 ### Settings page (Clay)
 
