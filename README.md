@@ -71,6 +71,7 @@ What counts as a time:
 | --- | --- |
 | "8pm", "8 p.m.", "8:30", "20:00", "at 20.30" | then |
 | "at 8", "8 o'clock" (no am or pm) | the next 8 o'clock, morning or evening |
+| "at three", "three pm", "at three thirty", "half past three", "a quarter to four", "ten past three" | the same, written in words (dictation sometimes writes them so) |
 | "at 12" | the next noon or midnight |
 | "noon", "midnight" | 12:00, 00:00 |
 | "in 20 minutes", "in 2 hours", "in an hour", "in half an hour" | that long from now |

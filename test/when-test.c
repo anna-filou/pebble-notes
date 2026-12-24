@@ -87,6 +87,52 @@ int main(void) {
   check("At 8pm, take pills.", "2026-12-15 20:00|Take pills");
   check("8pm", "2026-12-15 20:00|Reminder");
 
+  // Times in words, as dictation sometimes writes them
+  check("XYZ at three", "2026-12-15 15:00|XYZ");
+  check("Call Mom at three.", "2026-12-15 15:00|Call Mom");
+  check("Call Mom three pm", "2026-12-15 15:00|Call Mom");
+  check("Call Mom at three p.m.", "2026-12-15 15:00|Call Mom");
+  check("Call Mom at two", "2026-12-16 02:00|Call Mom");
+  check_at(9, 0, "Call Mom at two", "2026-12-15 14:00|Call Mom");
+  check("Call Mom at seven am", "2026-12-16 07:00|Call Mom");
+  check("Call Mom at twelve", "2026-12-16 00:00|Call Mom");
+  check("Call Mom three o'clock", "2026-12-15 15:00|Call Mom");
+  check("Call Mom at three thirty", "2026-12-15 15:30|Call Mom");
+  check("Call Mom at three-thirty", "2026-12-15 15:30|Call Mom");
+  check("Call Mom at three forty five", "2026-12-15 15:45|Call Mom");
+  check("Call Mom at three forty-five pm", "2026-12-15 15:45|Call Mom");
+  check("Call Mom at three fifteen", "2026-12-15 15:15|Call Mom");
+  check("Call Mom at nine oh five", "2026-12-15 21:05|Call Mom");
+  check("Call Mom three thirty pm", "2026-12-15 15:30|Call Mom");
+  check("Call Mom at half past three", "2026-12-15 15:30|Call Mom");
+  check("Call Mom half past 3", "2026-12-15 15:30|Call Mom");
+  check("Call Mom at a quarter to four", "2026-12-15 15:45|Call Mom");
+  check("Call Mom quarter past three pm", "2026-12-15 15:15|Call Mom");
+  check("Call Mom quarter to one", "2026-12-16 00:45|Call Mom");
+  check("Call Mom at ten past three", "2026-12-15 15:10|Call Mom");
+  check("Call Mom twenty past 3 pm", "2026-12-15 15:20|Call Mom");
+  check("Call Mom at twenty-five to four", "2026-12-15 15:35|Call Mom");
+  check("Call Mom at five minutes to four", "2026-12-15 15:55|Call Mom");
+  check("Call Mom at 10 to 4", "2026-12-15 15:50|Call Mom");
+  check("Call Mom tomorrow at three", "2026-12-16 15:00|Call Mom");
+  check("Call Mom tomorrow at nine", "2026-12-16 09:00|Call Mom");
+  check("Call Mom on Friday at two thirty", "2026-12-18 14:30|Call Mom");
+  check_at(9, 0, "Take pills at eight in the evening", "2026-12-15 20:00|Take pills");
+  check("Pick up the kids at three from school", "2026-12-15 15:00|Pick up the kids from school");
+  // ... and the same words that are not times
+  check("Buy three eggs", NULL);
+  check("Three thirty-packs of water", NULL);
+  check("Look at one of the photos", NULL);
+  check("Look at three options", NULL);
+  check("Arrive at one point", NULL);
+  check("Check at two places", NULL);
+  check("Put a quarter in the jar", NULL);
+  check("Half the cake", NULL);
+  check("Bring five to ten chairs", NULL);
+  check("Read pages 8 to 10", NULL);
+  check("Ten past winners", NULL);
+  check("Party at 8 to 10", "2026-12-15 20:00|Party to 10");
+
   // Parts of the day
   check_at(9, 0, "Take pills tonight at 8", "2026-12-15 20:00|Take pills");
   check_at(9, 0, "Take pills at 8 in the evening", "2026-12-15 20:00|Take pills");

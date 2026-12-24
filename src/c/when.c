@@ -4,6 +4,11 @@
 //   - A time: "8pm", "8 p.m.", "8:30", "20:00", "at 20.30", "at 8",
 //     "8 o'clock", "noon", "midnight". A bare number counts only after "at" or
 //     before "o'clock", so "buy 8 eggs" stays a note.
+//   - The same in words, as dictation sometimes writes them: "at three",
+//     "three pm", "at three thirty", "three-forty-five", "nine oh five",
+//     "half past three", "a quarter to four", "ten past three", "at twenty
+//     to four". "At one of", "at three options" (a plural after it) and
+//     "five to ten chairs" are not times.
 //   - Without a day, a time means the next time the clock shows it. "At 8"
 //     (no am or pm) is the next 8 o'clock, morning or evening; "at 12" is the
 //     next noon or midnight.
@@ -323,6 +328,223 @@ static bool prv_match_relative(int i, Found *found) {
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// Times in words, as dictation sometimes writes them: "at three",
+// "three pm", "three thirty", "at three-thirty", "half past three".
+// ---------------------------------------------------------------------------
+
+static const char *const s_teens[] = {
+  "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+  "seventeen", "eighteen", "nineteen",
+};
+
+static const char *const s_tens[] = { "twenty", "thirty", "forty", "fifty" };
+
+// "one" to "twelve" -> 1 to 12; anything else -> 0.
+static int prv_hour_word(const char *s) {
+  for (int i = 1; i <= 12; i++) {
+    if (strcmp(s, s_number_words[i]) == 0) {
+      return i;
+    }
+  }
+  return 0;
+}
+
+// "one" to "nine" -> 1 to 9, or 0.
+static int prv_unit_word(const char *s) {
+  const int n = prv_hour_word(s);
+  return n <= 9 ? n : 0;
+}
+
+// The minutes of a time in words, from "ten" to "fifty-nine", and "oh five":
+// the word s, and maybe the word at next ("forty five", "oh five"; -1 for
+// none). Returns how many words, or 0.
+static int prv_minute_words(const char *s, int next, int *minute) {
+  const char *dash = strchr(s, '-');
+  for (int t = 0; t < 4; t++) {
+    const int len = strlen(s_tens[t]);
+    if (strncmp(s, s_tens[t], len) != 0) {
+      continue;
+    }
+    if (s[len] == '\0') {
+      // "forty", or "forty five"
+      const int unit = prv_unit_word(prv_word(next));
+      *minute = (t + 2) * 10 + unit;
+      return unit ? 2 : 1;
+    }
+    if (dash == s + len && prv_unit_word(dash + 1)) {
+      *minute = (t + 2) * 10 + prv_unit_word(dash + 1);   // "forty-five"
+      return 1;
+    }
+    return 0;
+  }
+  for (int t = 0; t < 10; t++) {
+    if (strcmp(s, s_teens[t]) == 0) {
+      *minute = 10 + t;
+      return 1;
+    }
+  }
+  if ((strcmp(s, "oh") == 0 || strcmp(s, "o") == 0) && prv_unit_word(prv_word(next))) {
+    *minute = prv_unit_word(prv_word(next));
+    return 2;
+  }
+  return 0;
+}
+
+// Words that, after "at one" or "at two", show it is not a time ("at one of
+// the shops", "at one point", "look at three options": a plural).
+static bool prv_not_after_time(const char *s) {
+  const int len = strlen(s);
+  if (len > 2 && s[len - 1] == 's') {
+    return true;
+  }
+  static const char *const words[] = {
+    "of", "point", "time", "place", "a", "an", "the", "each", "per", "once", "or",
+  };
+  for (unsigned k = 0; k < sizeof(words) / sizeof(words[0]); k++) {
+    if (strcmp(s, words[k]) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The hour as digits ("3") or a word ("three"), 1 to 12, or 0.
+static int prv_hour_digits_or_word(const char *s) {
+  int hour;
+  const int n = prv_digits(s, &hour);
+  if (n > 0) {
+    return (s[n] == '\0' && hour >= 1 && hour <= 12) ? hour : 0;
+  }
+  return prv_hour_word(s);
+}
+
+// Fills in a time with no 24-hour sign: am/pm if said, else bare.
+static void prv_set_found_time(Found *found, int hour, int minute, int meridiem) {
+  found->has_time = true;
+  found->minute = minute;
+  found->meridiem = meridiem;
+  if (meridiem) {
+    found->hour = (hour % 12) + (meridiem == 2 ? 12 : 0);
+    found->bare = false;
+  } else {
+    found->hour = hour;
+    found->bare = true;
+  }
+}
+
+// "half past three", "a quarter to four", "quarter after three", "ten past
+// 3", "twenty-five to four", with or without "at" before and am/pm after.
+// t is the first word after any "at". Minutes as a number ("ten to four")
+// need "at" with "to", and a multiple of 5 or "minutes", so "bring five to
+// ten chairs" stays a note and "at 8 to 10" is 8 o'clock.
+static bool prv_match_past(int i, bool at, int t, Found *found) {
+  int j = prv_is(t, "a") ? t + 1 : t;
+  int minute = 0;
+  bool number = false;
+  bool number_odd = false;
+  if (prv_is(j, "half") && j == t) {
+    minute = 30;
+  } else if (prv_is(j, "quarter")) {
+    minute = 15;
+  } else if (j == t) {
+    // "ten", "twenty five", "5", maybe then "minutes"
+    int n = prv_digits(prv_word(j), &minute);
+    if (n > 0) {
+      n = prv_word(j)[n] == '\0' ? 1 : 0;
+    } else if ((minute = prv_unit_word(prv_word(j))) != 0) {
+      n = 1;
+    } else {
+      n = prv_minute_words(prv_word(j), j + 1, &minute);
+    }
+    if (n == 0 || minute < 1 || minute > 29) {
+      return false;
+    }
+    j += n - 1;
+    if (prv_is(j + 1, "minutes") || prv_is(j + 1, "minute")) {
+      j++;
+    } else if (minute % 5 != 0) {
+      number_odd = true;   // "eight to ten" is more likely a range
+    }
+    number = true;
+  } else {
+    return false;
+  }
+  const bool to = prv_is(j + 1, "to");
+  if (!to && !prv_is(j + 1, "past") && !(minute != 30 && prv_is(j + 1, "after"))) {
+    return false;
+  }
+  if (to && (minute == 30 || (number && (!at || number_odd)))) {
+    return false;
+  }
+  int hour = prv_hour_digits_or_word(prv_word(j + 2));
+  if (!hour) {
+    return false;
+  }
+  if (to) {
+    hour = hour == 1 ? 12 : hour - 1;
+    minute = 60 - minute;
+  }
+  int end = j + 3;
+  const int meridiem = prv_meridiem(prv_word(end));
+  if (meridiem) {
+    end++;
+  }
+  prv_set_found_time(found, hour, minute, meridiem);
+  prv_use(i, end - i);
+  return true;
+}
+
+// "three", "three pm", "three thirty", "three-thirty", "three o'clock". As
+// with digits, the hour counts only after "at", or with am/pm or o'clock.
+static bool prv_match_time_words(int i, bool at, int t, Found *found) {
+  const char *word = prv_word(t);
+  char hour_part[WORD_BYTES];
+  strncpy(hour_part, word, sizeof(hour_part) - 1);
+  hour_part[sizeof(hour_part) - 1] = '\0';
+  char *dash = strchr(hour_part, '-');
+  if (dash) {
+    *dash = '\0';
+  }
+  const int hour = prv_hour_word(hour_part);
+  if (!hour) {
+    return false;
+  }
+  int minute = 0;
+  int end = t + 1;
+  bool has_minutes = false;
+  if (dash) {
+    // "three-thirty", "three-forty-five"
+    if (prv_minute_words(dash + 1, -1, &minute) != 1) {
+      return false;
+    }
+    has_minutes = true;
+  } else {
+    const int n = prv_minute_words(prv_word(t + 1), t + 2, &minute);
+    if (n > 0) {
+      has_minutes = true;
+      end += n;
+    }
+  }
+  const int meridiem = prv_meridiem(prv_word(end));
+  bool oclock = false;
+  if (meridiem) {
+    end++;
+  } else if (!has_minutes && (prv_is(end, "o'clock") || prv_is(end, "o’clock") ||
+                              prv_is(end, "oclock"))) {
+    oclock = true;
+    end++;
+  }
+  if (!meridiem && !oclock) {
+    if (!at || (!has_minutes && prv_not_after_time(prv_word(end)))) {
+      return false;
+    }
+  }
+  prv_set_found_time(found, hour, minute, meridiem);
+  prv_use(i, end - i);
+  return true;
+}
+
 // A clock time, with or without "at" before it.
 static bool prv_match_time(int i, Found *found) {
   if (!prv_free(i)) {
@@ -341,9 +563,16 @@ static bool prv_match_time(int i, Found *found) {
     return true;
   }
 
+  if (prv_match_past(i, at, t, found)) {
+    return true;
+  }
+
   int hour;
   int n = prv_digits(word, &hour);
-  if (n == 0 || n > 2) {
+  if (n == 0) {
+    return prv_match_time_words(i, at, t, found);
+  }
+  if (n > 2) {
     return false;
   }
   const bool leading_zero = n == 2 && word[0] == '0';
