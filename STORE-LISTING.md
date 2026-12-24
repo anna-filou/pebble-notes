@@ -32,7 +32,7 @@ You can append to notes, push them to the top to keep them top of mind, or delet
 
 In the phone app settings, all of your notes are in a single text area separated by “---”. Editing the plain text in the settings is going to edit the notes in the watch app.
 
-Can’t speak out loud? You can use the old-school 12-key keyboard instead! Just press Back on the dictation screen.
+Can’t speak out loud? You can use the old-school 12-key keyboard instead (Pebble Time 2 and Round 2)! Just press Back on the dictation screen.
 
 Credits: Based on Notes+ by Derek Pomery, which was inspired by Simple Notes by Christian Ciabattari.
 ```
