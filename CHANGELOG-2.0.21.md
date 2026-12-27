@@ -1,0 +1,1 @@
+On Pebble Time 2 and Round 2, Notes++ now opens the keypad immediately when the phone is disconnected, or if dictation cannot start. Pressing Back during dictation still opens it. This works when creating or appending to a note and from Quick Launch.
