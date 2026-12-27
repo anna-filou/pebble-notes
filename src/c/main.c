@@ -211,6 +211,7 @@ static uint32_t s_note_id;        // the note on screen
 static char s_header_text[40];
 
 static DictationSession *s_dictation;
+static bool s_dictation_active;
 static bool s_dictating_new;      // true: a new note; false: append to s_note_id
 static bool s_quick_launch;       // this dictation was started by Quick Launch
 static bool s_from_quick_launch;  // the text being saved came from Quick Launch
@@ -1571,31 +1572,62 @@ static int prv_room_for_text(void) {
   return used < MAX_TEXT_BYTES ? MAX_TEXT_BYTES - used : 0;
 }
 
+// Use the same keypad for Back, a dictation failure, and offline entry.
+static bool prv_try_keyboard(void) {
+  const int room = prv_room_for_text();
+  if (!keyboard_available() || room <= 0) {
+    return false;
+  }
+  keyboard_open(room, prv_strip_create, prv_keyboard_done);
+  return true;
+}
+
 static void prv_dictation_done(DictationSession *session,
                                DictationSessionStatus status,
                                char *transcription, void *context) {
+  s_dictation_active = false;
   if (status == DictationSessionStatusSuccess && transcription && transcription[0]) {
     prv_new_text(transcription);
     return;
   }
   // Dictation failed or was cancelled. On a touchscreen, offer the keypad.
-  if (keyboard_available() && prv_room_for_text() > 0) {
-    keyboard_open(prv_room_for_text(), prv_strip_create, prv_keyboard_done);
-    return;
+  if (!prv_try_keyboard()) {
+    s_quick_launch = false;
   }
-  s_quick_launch = false;
 }
 
-static void prv_start_dictation(bool new_note) {
+static void prv_dictation_unavailable(void) {
+  if (!prv_try_keyboard()) {
+    // Watches without a touchscreen still need the existing error message.
+    s_quick_launch = false;
+    prv_show_message("Dictation not\navailable.");
+  }
+}
+
+static void prv_start_dictation(bool new_note, bool from_quick_launch) {
+  if (s_dictation_active) {
+    return;
+  }
   s_dictating_new = new_note;
-  s_quick_launch = false;
+  s_quick_launch = from_quick_launch;
+
+  // When the companion is already disconnected, go straight to typing.
+  // If the connection drops between this check and starting dictation, the
+  // create/start failures below (or the completion callback) do the same.
+  if (!connection_service_peek_pebble_app_connection() && prv_try_keyboard()) {
+    return;
+  }
   if (!s_dictation) {
     s_dictation = dictation_session_create(DICTATION_BUFFER, prv_dictation_done, NULL);
   }
-  if (s_dictation) {
-    dictation_session_start(s_dictation);
-  } else {
-    prv_show_message("Dictation not\navailable.");
+  if (!s_dictation) {
+    prv_dictation_unavailable();
+    return;
+  }
+  s_dictation_active = true;
+  if (dictation_session_start(s_dictation) != DictationSessionStatusSuccess) {
+    s_dictation_active = false;
+    prv_dictation_unavailable();
   }
 }
 
@@ -1638,7 +1670,7 @@ static void prv_actions_closed(ActionMenu *menu, const ActionMenuItem *item,
   const int action = s_chosen_action;
   s_chosen_action = ACTION_NONE;
   if (action == ACTION_APPEND) {
-    prv_start_dictation(false);
+    prv_start_dictation(false, false);
   } else if (action == ACTION_TOP) {
     if (!prv_push_to_top(s_note_id)) {
       prv_show_message("Couldn’t save.\nStorage may be full.");
@@ -1838,7 +1870,7 @@ static void prv_menu_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index
 
 static void prv_menu_select(MenuLayer *menu, MenuIndex *index, void *context) {
   if (index->row == 0) {
-    prv_start_dictation(true);
+    prv_start_dictation(true, false);
   } else {
     prv_open_note(s_notes[index->row - 1].id);
   }
@@ -1916,8 +1948,7 @@ static void prv_init(void) {
   // Quick Launch opens straight into dictation; what follows is set on the
   // phone (prv_after_note, and s_after_reminder in prv_reminder_answered).
   if (launch_reason() == APP_LAUNCH_QUICK_LAUNCH) {
-    prv_start_dictation(true);
-    s_quick_launch = true;
+    prv_start_dictation(true, true);
   }
 }
 
